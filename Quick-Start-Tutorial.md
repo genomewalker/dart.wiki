@@ -85,3 +85,5 @@ mmseqs easy-search ... --sub-mat /path/VTML20.out --seed-sub-mat /path/VTML20.ou
 cd examples/tutorial
 AGP=../../build/agp DB=./ref_proteins.faa.gz bash run_tutorial.sh
 ```
+
+The README quick-start section mirrors this command and the same four pipeline stages.

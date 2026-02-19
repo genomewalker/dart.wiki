@@ -2,6 +2,22 @@
 
 Use `agp --help` for the top-level command list.
 
+## Tutorial wrapper (`examples/tutorial/run_tutorial.sh`)
+
+Fastest reproducible pipeline:
+
+```bash
+cd examples/tutorial
+AGP=../../build/agp DB=./ref_proteins.faa.gz bash run_tutorial.sh
+```
+
+Useful environment variables:
+- `AGP` path to AGP binary (default `agp`)
+- `DB` protein FASTA or MMseqs2 DB (required)
+- `MMSEQS` path to MMseqs2 binary (default `mmseqs`)
+- `THREADS` thread count (default `8`)
+- `VTML` optional VTML20 matrix path
+
 ## `agp predict`
 
 Main gene prediction command.
