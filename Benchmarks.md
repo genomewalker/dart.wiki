@@ -44,13 +44,13 @@ AGP and BLASTX have equivalent functional recall (~68%), both far exceeding FGS-
 
 ### Protein damage classification
 
-After EM reassignment, `damage-annotate` computes `assign_mean_posterior`, the EM-weighted mean posterior across all reads assigned to a protein. Evaluated on 61,945 proteins (8 samples, ≥50 non-damaged proteins each):
+After EM reassignment, `damage-annotate` computes `assign_mean_posterior`, the EM-weighted mean posterior across all reads assigned to a protein. Evaluated on 69,939 proteins (8 samples, ≥50 non-damaged proteins each):
 
 | Group | AUC-ROC | P/R/F1 @ optimal τ |
 |-------|---------|---------------------|
-| AT-rich | **0.948** | 99.3% / 87.4% / 0.930 @ τ=0.70 |
-| GC-rich | 0.938 | — (see note below) |
-| Overall | 0.875 | |
+| AT-rich | **0.957** | 99.7% / 89.5% / 0.943 @ τ=0.70 |
+| GC-rich | 0.943 | — (see note below) |
+| Overall | 0.881 | |
 
 <p align="center">
 <img src="protein_benchmark.png" width="800" alt="Protein damage classification: AUC 0.948 AT-rich">
@@ -61,7 +61,7 @@ Averaging over multiple reads per protein substantially improves discrimination 
 **Note on GC-rich samples and threshold selection.** C→T deamination creates a T/(T+C) terminal enrichment proportional to `d_max × (1 − baseline_C)`. In GC-rich organisms (baseline C ~27%), this enrichment is inherently weak even at high damage rates; AGP correctly sets d_max ≈ 0, and discrimination relies on alignment identity and EM posterior evidence rather than a damage magnitude signal. Consequently, a single classification threshold appropriate for AT-rich samples (where `d_max > 0`) is not meaningful for GC-rich samples. We therefore report precision/recall/F1 for AT-rich samples only; GC-rich performance is captured by AUC-ROC (threshold-independent). In practice, AGP reports `d_max` per sample, allowing users to apply regime-specific thresholds.
 
 **Recommended thresholds for real data:**
-- AT-rich samples (d_max > 0): τ = **0.70** at protein level, τ = **0.75** at read level
+- AT-rich samples (d_max > 0): τ = **0.70** at protein level (P=99.7%, R=89.5%, F1=0.943), τ = **0.75** at read level (P=98.4%, R=71.3%, F1=0.827)
 - GC-rich samples (d_max ≈ 0): rely on AUC/ROC; any threshold is sample-specific
 
 ### Sample-wide damage detection
