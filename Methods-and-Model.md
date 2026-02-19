@@ -117,7 +117,24 @@ The stop codon penalty is multiplicative (not additive) to prevent a single down
 
 ### Coverage quality filters
 
-Two optional filters (`--min-positional-score` and `--min-terminal-ratio`) reject proteins whose read coverage pattern is inconsistent with random fragmentation of a real gene. Both default to 0 (off) and can be set automatically with `--auto-calibrate-spurious`, which uses the 5th percentile of well-supported proteins (≥10 reads, ≥3 unique starts) as the threshold.
+Two optional filters (`--min-positional-score` and `--min-terminal-ratio`) reject proteins whose read coverage pattern is inconsistent with random fragmentation of a real gene. Both default to 0 (off).
+
+**Auto-calibration (`--auto-calibrate-spurious`)**
+
+Instead of setting thresholds manually, `--auto-calibrate-spurious` derives them empirically from the data itself:
+
+1. Collect all well-supported proteins (≥10 reads, ≥3 distinct alignment start positions).
+2. Compute the positional score and normalised terminal ratio for each.
+3. Set the threshold for each filter to the **5th percentile** of the observed distribution.
+4. Apply a floor of **0.20** to the terminal ratio threshold (in normalised units, where 1.0 = expected for a real gene). This prevents the threshold from collapsing to near zero in samples where even spurious hits happen to have moderate terminal coverage.
+
+Because the calibration uses proteins from the same sample, it automatically adapts to sample-specific properties — fragment length distribution, sequencing depth, and database composition — without requiring any manual tuning.
+
+**Should you use `--auto-calibrate-spurious` with ancient DNA?**
+
+The positional score calibration is **safe and recommended** for aDNA. It measures read start diversity, which is not affected by damage or differential preservation. The auto-derived threshold correctly reflects what a well-covered real gene looks like in that specific sample.
+
+The terminal ratio calibration requires more care. See below.
 
 **Positional score (`--min-positional-score`)**
 
@@ -174,7 +191,26 @@ The two filters are complementary: the positional score catches reads piled at a
 | `--min-positional-score` | Reads clustered at one spot | Short conserved motif hit | **High** — measures read start diversity, not depth |
 | `--min-terminal-ratio` | Reads avoiding both ends | Interior conserved domain | **Moderate** — depth-based; vulnerable to differential preservation |
 
-**Note for ancient DNA:** aDNA coverage depth is inherently non-uniform due to differential preservation of genomic regions (AT-rich regions degrade faster), fragment length distribution (short fragments enriched), and fragment-end sequence biases. The terminal ratio normalisation corrects for read-length geometry but not for these preservation effects. A real protein whose terminal codons sit in a poorly-preserved genomic context can show low terminal ratio through no fault of its own. In highly degraded or AT-rich samples, prefer `--min-positional-score` as the primary spurious-hit filter; use `--min-terminal-ratio` only at conservative thresholds (< 0.3) or leave it disabled (default 0.0).
+**`--min-terminal-ratio` and ancient DNA**
+
+The terminal ratio normalisation corrects for read-length geometry (the fact that short reads cannot reach the very ends of long proteins) but it cannot correct for **differential preservation**, which is the main confound in aDNA data:
+
+- AT-rich genomic regions degrade faster than GC-rich regions, so terminal codons in AT-rich areas of a real gene may simply have fewer reads covering them — not because the gene is a spurious hit, but because that region of the genome survived poorly.
+- Fragment length distributions in aDNA are skewed toward very short reads (30–60 bp). More reads than expected fall entirely within the interior of the alignment, leaving the normalised terminal ratio depressed even for real full-length genes.
+- Adapter ligation and end-repair artefacts create systematic biases at read termini that affect which positions reads can start at.
+
+The consequence is that the **calibrated terminal ratio threshold from `--auto-calibrate-spurious` can still reject real ancient genes** in highly degraded or AT-rich samples. The auto-derived threshold reflects the best available estimate from the data, but if preservation is non-uniform, the 5th percentile of well-supported proteins may already be biased low.
+
+**Practical recommendations for aDNA:**
+
+| Scenario | Recommendation |
+|----------|---------------|
+| General aDNA (moderate degradation) | `--auto-calibrate-spurious` — safe, the calibrated threshold adapts to your sample |
+| Highly degraded (d_max > 30%) | Use `--auto-calibrate-spurious` for positional score only; set `--min-terminal-ratio 0` explicitly to disable it |
+| AT-rich community (e.g. many Firmicutes) | Same as above — AT-rich genomes degrade asymmetrically; terminal ratio is unreliable |
+| Modern DNA or low damage | Both filters are reliable; `--auto-calibrate-spurious` or `--preset strict` work well |
+
+The `--preset strict` setting uses auto-calibrated values for both filters. If you are uncertain, use `--preset loose` (terminal ratio disabled) and rely on `--min-positional-score` alone as the spurious-hit filter. The positional score has no dependence on depth or preservation, making it inherently more robust for aDNA.
 
 ### Domain-specific models
 
