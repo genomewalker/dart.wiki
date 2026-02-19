@@ -177,13 +177,24 @@ The raw ratio is **normalised** by the theoretically expected ratio for a real g
      reference protein
      |-- edge --|----------- middle -----------|-- edge --|
 
-Spurious (interior domain):
-     |..........|##############################|..........|
-     c_term ~ 0.5,  c_mid ~ 7,  rho_normalised = 0.07 / 0.68 = 0.10   FAIL
+Spurious (interior domain) — reads avoid both ends:
 
-Authentic (real gene):
-     |##########|##############################|##########|
-     c_term ~ 14,  c_mid ~ 20,  rho_normalised = 0.68 / 0.68 = 1.00   PASS
+  depth
+   10 .          ##############################          .
+    8 .          ##############################          .
+    5 .          ##############################          .
+    2 .    #     ##############################     #    .
+    0 '----+-----+------------------------------+-----+----'
+      c_term ~ 0.5        c_mid ~ 9        rho_normalised ~ 0.06   FAIL
+
+Authentic (real gene) — reads cover uniformly:
+
+  depth
+   10 ##################################################
+    8 ##################################################
+    5 ##################################################
+    0 '------------------------------------------------'
+      c_term ~ 9          c_mid ~ 9        rho_normalised ~ 1.00   PASS
 ```
 
 The two filters are complementary: the positional score catches reads piled at any single location on the protein, while the terminal ratio catches reads that collectively avoid both ends.
