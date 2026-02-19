@@ -132,9 +132,11 @@ Because the calibration uses proteins from the same sample, it automatically ada
 
 **Should you use `--auto-calibrate-spurious` with ancient DNA?**
 
-The positional score calibration is **safe and recommended** for aDNA. It measures read start diversity, which is not affected by damage or differential preservation. The auto-derived threshold correctly reflects what a well-covered real gene looks like in that specific sample.
+`--auto-calibrate-spurious` calibrates **both** `--min-positional-score` and `--min-terminal-ratio` from the same 5th-percentile calculation.
 
-The terminal ratio calibration requires more care. See below.
+The positional score calibration is **safe and recommended** for aDNA. It measures read start diversity, which is not affected by damage or differential preservation.
+
+The terminal ratio calibration requires more care — the derived threshold may be too aggressive for highly degraded or AT-rich samples. See below.
 
 **Positional score (`--min-positional-score`)**
 
