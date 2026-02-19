@@ -1,110 +1,193 @@
 # Methods and Model
 
-This page documents the model behind AGP's three stages:
+### Damage model
 
-1. Pass 1: sample-level damage estimation (`sample-damage`)
-2. Pass 2: damage-aware translation (`predict`)
-3. Pass 3: Bayesian damage scoring (`damage-annotate`)
+Post-mortem deamination hydrolytically removes the amine group from cytosine, converting it to uracil (read as thymine) [Lindahl 1993]. This reaction preferentially affects single-stranded overhangs at fragment termini, producing a characteristic gradient of C→T substitutions at 5′ ends and, in double-stranded libraries, complementary G→A substitutions at 3′ ends [Briggs et al. 2007]. The rate follows exponential decay from the terminus:
 
-## 1) Damage process model
+$$\delta(p) = d_{\max} \cdot e^{-\lambda p}$$
 
-Ancient DNA damage is dominated by C->T (and complementary G->A) deamination near fragment termini. AGP models terminal damage as an exponential decay from read ends:
+$d_{\max}$ is the substitution rate at the outermost position, reflecting both the age of the sample and preservation conditions. $\lambda$ is the decay constant (typically 0.2–0.5 nats/position), controlling how deep into the read the damage signal extends. The characteristic half-life is $t_{1/2} = \ln(2) / \lambda$, roughly 1.4 to 3.5 positions. AGP estimates both parameters from the data in Pass 1, fitting the observed T/(T+C) profile to this model via maximum likelihood.
 
-`delta(p) = d_max * exp(-lambda * p)`
+Single-stranded library preparation (e.g. uracil-tolerant protocols, without UDG treatment) typically shows the full 5′ C→T gradient independently on both strands. Double-stranded protocols show a mirror-image pattern: 5′ C→T and 3′ G→A, though the exact profile depends on UDG treatment and ligation chemistry.
 
-- `d_max`: maximum terminal damage rate
-- `lambda`: decay constant controlling how quickly damage falls toward the interior
-- `p`: position from read terminus
+### Two-channel damage validation
 
-## 2) Two-channel sample validation
+Reference-free damage detection faces a fundamental ambiguity: elevated terminal T/(T+C) can result from either genuine C→T deamination **or** a high baseline T content in the organism's genome (compositional confounding). AGP resolves this with two independent channels that respond differently to each cause.
 
-Reference-free terminal enrichment alone is confounded by sequence composition (for example AT-rich organisms). AGP therefore requires agreement between two independent channels.
+**Channel A: nucleotide frequency enrichment**
 
-### Channel A: terminal nucleotide enrichment
+Channel A measures the ratio of T to total pyrimidines at each terminal position $p$:
 
-At each terminal position:
+$$r_A(p) = \frac{T_p}{T_p + C_p}$$
 
-`r_A(p) = T_p / (T_p + C_p)`
+Under the damage model, the expected value is:
 
-Channel A detects exponential terminal enrichment above interior baseline.
+$$\mathbb{E}[r_A(p)] = b_T + (1 - b_T) \cdot d_{\max} \cdot e^{-\lambda p}$$
 
-### Channel B: stop-codon conversion enrichment
+where $b_T$ is the organism's genomic T/(T+C) baseline measured from read interiors. Channel A fires when the terminal profile is significantly elevated above $b_T$ with exponential shape (measured by a log-likelihood ratio test, $\Delta \text{LLR}_A$).
 
-Channel B tracks codons one mutation away from stop codons:
-- CAA -> TAA
-- CAG -> TAG
-- CGA -> TGA
+*Limitation:* An AT-rich organism will have a naturally high $b_T$, and any additional damage-driven enrichment sits on top of a noisy baseline. Channel A alone cannot distinguish the two.
 
-Rate:
+**Channel B: stop codon conversion**
 
-`r_B(p) = stops_p / (stops_p + preimage_p)`
+Channel B exploits the fact that only three sense codons contain a C that, when converted to T, produces a stop codon: CAA→TAA (Gln→ochre), CAG→TAG (Gln→amber), and CGA→TGA (Arg→opal). These are the **preimage** of the stop set under C→T substitution. The conversion rate at position $p$ is:
 
-Real deamination increases terminal stop-conversion rate relative to interior positions.
+$$r_B(p) = \frac{\text{stops}_p}{\text{stops}_p + \text{preimage}_p}$$
 
-### Joint decision rule
+where $\text{stops}_p$ counts in-frame stop codons observed at codon position $p$ from the terminus and $\text{preimage}_p$ counts the surviving CAA/CAG/CGA codons at that position. If C→T damage is present, $r_B$ will be elevated at terminal positions relative to interior positions (a positive $\Delta \text{LLR}_B$). Crucially, Channel B is not elevated by genomic T-richness: a high-T genome has fewer C residues in CAA/CAG/CGA, but this equally depletes both numerator and denominator, leaving $r_B$ unchanged. It can, however, be affected by very low coverage of convertible codons, alternative genetic codes, or terminal sequencing artifacts, so Channel B reports a confidence flag (`channel_b_valid`) alongside the LLR.
 
-| Channel A | Channel B | Decision |
-|-----------|-----------|----------|
-| fires | fires | validated damage (`d_max > 0`) |
-| fires | flat/negative | compositional artifact (`d_max = 0`) |
-| silent | n/a | no detectable damage (`d_max = 0`) |
+**Joint decision**
 
-This prevents false positives in compositionally biased samples.
+| Channel A | Channel B | Interpretation |
+|-----------|-----------|----------------|
+| Fires | Fires | Validated damage ($d_{\max}$ reported) |
+| Fires | Flat or negative | Compositional artifact ($d_{\max} = 0$) |
+| Silent | n/a | No detectable damage ($d_{\max} = 0$) |
 
-## 3) Per-read posterior (`p_read`)
+This design substantially reduces false positives from AT-rich organisms (the most common failure mode of reference-free damage detection) while retaining sensitivity in validated samples.
 
-Each read receives a posterior probability of damage based on terminal evidence and the sample prior:
+### Per-read damage scoring
 
-`LLR = sum_i log(P(B_i | damage) / P(B_i | no_damage))`
+Each read receives an individual damage probability $p_{\text{read}}$ that quantifies the likelihood of observing its terminal nucleotide composition given the sample-wide damage model. This is computed as a log-likelihood ratio (LLR) summed over terminal positions:
 
-`p_read = gamma_B * sigmoid(logit(pi_0) + LLR)`
+$$\text{LLR} = \sum_{i \in \text{terminal}} \log \frac{P(B_i \mid \text{damage}, \delta(i))}{P(B_i \mid \text{no damage}, b_T)}$$
 
-- `pi_0`: sample-level damage prior
-- `gamma_B`: Channel-B reliability gate (`0`, `0.5`, or `1`)
+where $B_i$ is the observed base at position $i$, $P(B_i \mid \text{damage}) = (1 - \delta(i)) \cdot b_T + \delta(i)$ for T observations (a T could be original or damage-converted), and $P(B_i \mid \text{no damage}) = b_T$. The LLR is converted to a posterior via a Bayesian update starting from the sample-level prior $\pi_0$:
 
-When Channel B fails, per-read confidence is suppressed.
+$$p_{\text{read}} = \gamma_B \cdot \sigma\!\left(\text{logit}(\pi_0) + \text{LLR}\right)$$
 
-## 4) Bayesian fusion in `damage-annotate`
+The modulation factor $\gamma_B \in \{0, 0.5, 1\}$ suppresses per-read scores for samples where Channel B validation failed (no real damage) or is inconclusive, preventing the score from conveying false confidence when the sample-level signal is absent.
 
-Protein-level posterior combines independent evidence in log-odds space:
+### Bayesian damage score
 
-`logit(P_posterior) = logit(pi) + log BF_terminal + log BF_sites + log BF_identity`
+After alignment, each detected protein accumulates evidence from all its covering reads. A Bayesian log-odds fusion combines three statistically independent evidence sources:
 
-Evidence terms:
-- `BF_terminal`: aggregated read-level terminal signal (`p_read`)
-- `BF_sites`: damage-consistent amino acid substitutions (for example R->W, H->Y, Q->*, E->K, D->N, R->K)
-- `BF_identity`: alignment identity evidence (high identity mildly increases evidence)
+$$\text{logit}(P_{\text{posterior}}) = \text{logit}(\pi) + \log BF_{\text{terminal}} + \log BF_{\text{sites}} + \log BF_{\text{identity}}$$
 
-## 5) EM for multi-mapping reads
+**Terminal evidence ($BF_{\text{terminal}}$):** Derived from $p_{\text{read}}$ for all reads covering the protein. The Bayes factor converts the terminal nucleotide signal into a likelihood ratio relative to the sample-level prior:
 
-Reads that map to multiple proteins are reassigned with Expectation-Maximisation.
+$$\log BF_{\text{terminal}} = \text{logit}(p_{\text{read}}) - \text{logit}(\pi_0)$$
 
-E-step:
+**Site evidence ($BF_{\text{sites}}$):** Counts damage-consistent amino acid substitutions in the alignment (those caused by C→T: R→W, H→Y, Q→\*, S→L; and by G→A: E→K, D→N) and compares their rate to a background mismatch rate $q_0$:
 
-`gamma_ij = (phi_j * L(i,j)) / sum_k(phi_k * L(i,k))`
+$$\log BF_{\text{sites}} = k \cdot \log\frac{0.5 \cdot 0.30 \cdot d_{\max} + q_0}{q_0}$$
 
-M-step:
+where $k$ is the count of damage-consistent mismatches, $q_0 = 0.005$ is the baseline rate of such substitutions in modern proteins, and the factor 0.30 converts the nucleotide-level $d_{\max}$ to the amino acid level (only ~30% of C→T events in a codon are non-synonymous). This term is particularly valuable for GC-rich organisms where Channel A alone is weak.
 
-`phi_j = (alpha_0 + sum_i gamma_ij) / (J * alpha_0 + N)`
+**Identity evidence ($BF_{\text{identity}}$):** In the KapK benchmark, ancient proteins aligned at higher identity to reference databases than spurious matches (mean 93.3% vs 90.5%), likely because genuine ancient reads come from organisms closely related to sequenced reference genomes. The Bayes factor is:
 
-Convergence is typically reached in 5-15 iterations.
+$$\log BF_{\text{identity}} = 20 \times (\text{fident} - 0.90), \quad \text{capped at} \pm 5$$
 
-## 6) Damage-aware frame selection
+calibrated so that a 93.3% identity alignment (mean ancient) contributes $+\log BF \approx +0.66$ nats relative to 90.5% (mean modern/spurious), and proteins below 90% identity are penalised.
 
-`predict` scores all six frames. Stop codons near termini are down-weighted when the damage model predicts high C->T probability at that position. This allows AGP to recover reads where naive translation would truncate the ORF.
+Additive fusion in log-odds space assumes the three Bayes factors are conditionally independent given damage status. Terminal patterns, alignment column composition, and overall identity are driven by different physical processes, making this a reasonable working assumption, though residual correlations (e.g. from reference database biases) are possible.
 
-If requested, damage-like stops are masked as `X` in `--fasta-aa-masked` for more robust MMseqs2 matching.
+### EM multi-mapping resolution
 
-## 7) Optional spurious-hit filters
+In complex metagenomes, short reads often align equally well to multiple reference proteins. AGP uses Expectation-Maximisation (EM) [Dempster et al. 1977] to redistribute ambiguous reads based on reference abundance.
 
-`damage-annotate` can filter proteins with suspicious coverage geometry:
-- `--min-positional-score`: rejects pileups at one conserved motif position
-- `--min-terminal-ratio`: rejects alignments that avoid both termini
+**E-step:** Compute soft assignments (responsibilities) for each read $i$ to reference $j$:
 
-`--auto-calibrate-spurious` derives conservative thresholds from high-support proteins in the sample.
+$$\gamma_{ij} = \frac{\phi_j \cdot L(i,j)}{\sum_{k \in \mathcal{R}_i} \phi_k \cdot L(i,k)}$$
 
-## Related pages
+The likelihood $L(i,j) = \exp(\beta \cdot S_{ij})$ is an exponential weighting of the alignment bit score $S_{ij}$ by inverse-temperature $\beta$ (default 1.0); larger $\beta$ sharpens assignment towards the best hit, smaller $\beta$ spreads weight more uniformly. The set $\mathcal{R}_i$ contains all references that read $i$ aligns to within the score window.
 
-- [[Quick Start Tutorial]]
-- [[Command Reference]]
-- [[Benchmarks]]
+**M-step:** Update reference abundances with a Dirichlet prior $\alpha_0$ for regularisation:
+
+$$\phi_j = \frac{\alpha_0 + \sum_i \gamma_{ij}}{J \cdot \alpha_0 + N}$$
+
+where $J$ is the number of references and $N$ the total read count. The prior prevents zero-count collapse and smooths abundance estimates for low-coverage references.
+
+Convergence is assessed by the relative change in log-likelihood between iterations; SQUAREM acceleration [Varadhan & Roland 2008] is applied to speed convergence. In practice, 5–15 iterations suffice. Reads with final responsibility $\gamma_{ij} < \epsilon$ (default $\epsilon = 10^{-6}$, `--em-min-prob`) are pruned, reducing memory and noise in downstream damage annotation.
+
+### Frame scoring
+
+AGP evaluates all six reading frames for each read and selects the frame with the highest composite coding score. The score is a weighted product of signals:
+
+| Signal | Weight | Description |
+|--------|--------|-------------|
+| Codon usage bias | 0.15 | Log-likelihood of codon frequencies vs null |
+| Stop codon penalty | 0.28 | Multiplicative: 1.0 (no stops) → 0.2 (one stop) → 0.05 (multiple) |
+| Dicodon/hexamer patterns | 0.13 | Adjacent codon pair frequencies |
+| Amino acid composition | 0.10 | Global AA frequency match |
+| GC3 content | 0.05 | GC at third codon position (coding bias indicator) |
+| Damage-frame consistency | variable | Bonus when damage sites align with predicted frame |
+
+The stop codon penalty is multiplicative (not additive) to prevent a single downstream stop from completely masking an otherwise well-supported long ORF. In damage-aware mode, each in-frame stop codon is weighted by $(1 - P_{\text{damage}}(p))$ where $P_{\text{damage}}(p) = d_{\max} \cdot e^{-\lambda p}$ at codon position $p$. A stop codon near the 5′ end of a highly damaged read contributes very little penalty; the model accepts it as likely a damage artefact rather than a true stop.
+
+### Coverage quality filters
+
+Two optional filters (`--min-positional-score` and `--min-terminal-ratio`) reject proteins whose read coverage pattern is inconsistent with random fragmentation of a real gene. Both default to 0 (off) and can be set automatically with `--auto-calibrate-spurious`, which uses the 5th percentile of well-supported proteins (≥10 reads, ≥3 unique starts) as the threshold.
+
+**Positional score (`--min-positional-score`)**
+
+When many reads align to a short conserved sequence motif rather than a full gene, they all pile up at the same position on the reference protein. The positional score detects this by measuring how spread out read start positions are:
+
+$$s_{\mathrm{pos}} = \sqrt{d_{\mathrm{uniq}} \cdot w_{\mathrm{span}}}$$
+
+$$d_{\mathrm{uniq}} = \frac{|\mathcal{S}|}{\min(n,\; L)} \qquad w_{\mathrm{span}} = \frac{p_{\max} - p_{\min} + 1}{L}$$
+
+$|\mathcal{S}|$ is the number of distinct alignment start positions, $n$ is the read count, $L$ is the reference protein length in amino acids, and $p_{\max}, p_{\min}$ are the outermost and innermost observed start positions. $d_{\mathrm{uniq}}$ measures how many distinct start positions are used relative to the maximum possible. $w_{\mathrm{span}}$ measures how far apart the outermost starts are relative to the protein length. The geometric mean requires both to be simultaneously high.
+
+```
+              reference protein (100 aa)
+              |------------------------------------------|
+
+Spurious      ^^^^^^^^^^^
+(motif hit)   reads pile up near one position
+              w_span = 0.12,  d_uniq = 0.55
+              s_pos = sqrt(0.12 * 0.55) = 0.26   FAIL
+
+Authentic     ^   ^  ^    ^   ^    ^   ^   ^  ^    ^
+(real gene)   reads start at many positions across protein
+              w_span = 0.88,  d_uniq = 1.00
+              s_pos = sqrt(0.88 * 1.00) = 0.94   PASS
+```
+
+**Terminal ratio (`--min-terminal-ratio`)**
+
+A conserved internal domain attracts reads that align only to the middle of a reference, leaving the terminal regions uncovered. The terminal ratio compares mean coverage depth in the outermost 10% of the protein at each end against the interior:
+
+$$\rho = \frac{\bar{c}_{\mathrm{term}}}{\bar{c}_{\mathrm{mid}}}$$
+
+where the terminal zone width is $e = \mathrm{clamp}(\lfloor L/10 \rfloor,\; 1,\; \lfloor L/2 \rfloor)$ residues at each end. Coverage is accumulated as the EM-weighted sum of alignment overlaps with each zone.
+
+The raw ratio is **normalised** by the theoretically expected ratio for a real gene given the observed mean read alignment length $R$. Without this, short reads (15–50 aa) systematically under-cover terminal positions — a read can only reach position $p$ if it starts within $p$ residues of the terminus — making the raw ratio $0.5$–$0.7$ even for authentic genes. After normalisation, $\rho \approx 1.0$ for real genes regardless of protein length or read length, and $\rho \ll 1$ for interior domain hits.
+
+```
+     reference protein
+     |-- edge --|----------- middle -----------|-- edge --|
+
+Spurious (interior domain):
+     |..........|##############################|..........|
+     c_term ~ 0.5,  c_mid ~ 7,  rho_normalised = 0.07 / 0.68 = 0.10   FAIL
+
+Authentic (real gene):
+     |##########|##############################|##########|
+     c_term ~ 14,  c_mid ~ 20,  rho_normalised = 0.68 / 0.68 = 1.00   PASS
+```
+
+The two filters are complementary: the positional score catches reads piled at any single location on the protein, while the terminal ratio catches reads that collectively avoid both ends.
+
+| Filter | Detects | Spurious pattern | aDNA robustness |
+|--------|---------|------------------|-----------------|
+| `--min-positional-score` | Reads clustered at one spot | Short conserved motif hit | **High** — measures read start diversity, not depth |
+| `--min-terminal-ratio` | Reads avoiding both ends | Interior conserved domain | **Moderate** — depth-based; vulnerable to differential preservation |
+
+**Note for ancient DNA:** aDNA coverage depth is inherently non-uniform due to differential preservation of genomic regions (AT-rich regions degrade faster), fragment length distribution (short fragments enriched), and fragment-end sequence biases. The terminal ratio normalisation corrects for read-length geometry but not for these preservation effects. A real protein whose terminal codons sit in a poorly-preserved genomic context can show low terminal ratio through no fault of its own. In highly degraded or AT-rich samples, prefer `--min-positional-score` as the primary spurious-hit filter; use `--min-terminal-ratio` only at conservative thresholds (< 0.3) or leave it disabled (default 0.0).
+
+### Domain-specific models
+
+| Domain | Source | CDS sequences | Description |
+|--------|--------|---------------|-------------|
+| gtdb | GTDB r220 | 405 M | Bacteria and archaea (default) |
+| fungi | RefSeq | 6.8 M | Fungal eukaryotes |
+| plant | RefSeq | 9.2 M | Land plants |
+| protozoa | RefSeq | 1.2 M | Single-celled eukaryotes |
+| invertebrate | RefSeq | 12.9 M | Invertebrate animals |
+| vertebrate_mammalian | RefSeq | 12.9 M | Mammals |
+| vertebrate_other | RefSeq | 21.3 M | Non-mammalian vertebrates |
+| viral | RefSeq | 0.7 M | Viruses |
+
+---
+

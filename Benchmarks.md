@@ -1,84 +1,86 @@
 # Benchmarks
 
-This page tracks AGP headline benchmark outcomes and links to reproducible inputs.
+Benchmark headline results are kept here for quick reference; full per-sample plots/tables and interpretation should live in the project wiki to keep README focused for new users.
 
-## In-repo benchmark fixture (docs + tests)
+### Gene prediction
 
-Included file:
+Benchmarked on 18.3 million synthetic ancient DNA reads from the KapK community (10 samples, known source proteins). A prediction is counted as correct if it matches any reference protein at ≥90% sequence identity.
 
-- `examples/tutorial/data/benchmark_summary.tsv`
+**Functional matching (≥90% identity):**
 
-This compact fixture contains representative AT-rich and GC-rich summary rows and is validated by repository tests.
-
-## Gene prediction benchmark (KapK synthetic aDNA)
-
-Dataset: 18.3M synthetic ancient reads across 10 samples.  
-Match criterion: predicted protein matches any source reference at >=90% identity.
-
-| Method | Recall | Precision | Avg identity |
+| Method | Recall | Precision | Avg Identity |
 |--------|--------|-----------|--------------|
 | AGP | 67.6% | **97.2%** | **96.2%** |
-| MMseqs2 blastx | **68.5%** | 96.3% | 94.8% |
-| FGS-rs | 19.1% | 95.3% | 94.2% |
+| MMseqs2 blastx [Steinegger & Söding 2017] | **68.5%** | 96.3% | 94.8% |
+| FGS-rs [Van der Jeugt et al. 2022] | 19.1% | 95.3% | 94.2% |
 
-Timing on 4.4M reads (8 threads):
+**Timing (4.4M reads, 8 threads):**
 
 | Method | Predict | Search | Total |
 |--------|---------|--------|-------|
 | AGP | 149 s | 4 min | ~6.5 min |
-| MMseqs2 blastx | n/a | 10 min | ~10 min |
+| MMseqs2 blastx | N/A | 10 min | ~10 min |
 | FGS-rs | ~18 s | 4 min | ~4.5 min |
 
-## Read-level damage classification (`damage-annotate`)
+AGP and BLASTX have equivalent functional recall (~68%), both far exceeding FGS-rs (19%). FGS-rs treats damage-induced stop codons as real stops, discarding most ancient reads. AGP produces 1.4% higher identity hits than BLASTX and runs ~1.5× faster. Throughput: ~35,000 sequences/second (8 threads, SIMD).
 
-Evaluation set: 3.4M reads from 10 synthetic KapK samples.
+<p align="center">
+<img src="https://raw.githubusercontent.com/genomewalker/agp/main/docs/benchmark_comparison.png" width="700" alt="Method comparison: AGP, BLASTX, FGS-rs">
+</p>
 
-| Group | AUC-ROC | P/R/F1 @ tau |
-|-------|---------|--------------|
-| AT-rich | **0.844** | 98.3% / 71.8% / 0.830 @ 0.75 |
-| GC-rich | 0.788 | threshold-dependent |
-| Overall | 0.851 | n/a |
+### Read-level damage classification
 
-## Protein-level damage classification (after EM reassignment)
+`damage-annotate` assigns a per-read Bayesian posterior using terminal damage signal, alignment site evidence, and sequence identity. Evaluated on 3.4 million reads from 10 synthetic KapK samples (8 with ≥50 non-damaged reads):
 
-Evaluation set: 61,945 proteins (8 samples with >=50 non-damaged proteins each).
+| Group | AUC-ROC | P/R/F1 @ optimal τ |
+|-------|---------|---------------------|
+| AT-rich | **0.844** | 98.3% / 71.8% / 0.830 @ τ=0.75 |
+| GC-rich | 0.788 | — (see note below) |
+| Overall | 0.851 | |
 
-| Group | AUC-ROC | P/R/F1 @ tau |
-|-------|---------|--------------|
-| AT-rich | **0.948** | 99.3% / 87.4% / 0.930 @ 0.70 |
-| GC-rich | 0.938 | threshold-dependent |
-| Overall | 0.875 | n/a |
+<p align="center">
+<img src="https://raw.githubusercontent.com/genomewalker/agp/main/docs/read_benchmark.png" width="800" alt="Read-level damage classification">
+</p>
 
-## Sample-level damage validation
+### Protein damage classification
 
-AGP sample-level `d_max` was compared to metaDMG on 31 real ancient metagenomes.
+After EM reassignment, `damage-annotate` computes `assign_mean_posterior`, the EM-weighted mean posterior across all reads assigned to a protein. Evaluated on 61,945 proteins (8 samples, ≥50 non-damaged proteins each):
 
-| Sample | metaDMG (%) | AGP `d_max` (%) | Channel B LLR | Decision |
-|--------|-------------|-----------------|---------------|----------|
-| low_001 | 0.48 | 0.00 | -24707 | No damage (artifact) |
+| Group | AUC-ROC | P/R/F1 @ optimal τ |
+|-------|---------|---------------------|
+| AT-rich | **0.948** | 99.3% / 87.4% / 0.930 @ τ=0.70 |
+| GC-rich | 0.938 | — (see note below) |
+| Overall | 0.875 | |
+
+<p align="center">
+<img src="https://raw.githubusercontent.com/genomewalker/agp/main/docs/protein_benchmark.png" width="800" alt="Protein damage classification: AUC 0.948 AT-rich">
+</p>
+
+Averaging over multiple reads per protein substantially improves discrimination (+10% AUC for AT-rich, +15% for GC-rich).
+
+**Note on GC-rich samples and threshold selection.** C→T deamination creates a T/(T+C) terminal enrichment proportional to `d_max × (1 − baseline_C)`. In GC-rich organisms (baseline C ~27%), this enrichment is inherently weak even at high damage rates; AGP correctly sets d_max ≈ 0, and discrimination relies on alignment identity and EM posterior evidence rather than a damage magnitude signal. Consequently, a single classification threshold appropriate for AT-rich samples (where `d_max > 0`) is not meaningful for GC-rich samples. We therefore report precision/recall/F1 for AT-rich samples only; GC-rich performance is captured by AUC-ROC (threshold-independent). In practice, AGP reports `d_max` per sample, allowing users to apply regime-specific thresholds.
+
+**Recommended thresholds for real data:**
+- AT-rich samples (d_max > 0): τ = **0.70** at protein level, τ = **0.75** at read level
+- GC-rich samples (d_max ≈ 0): rely on AUC/ROC; any threshold is sample-specific
+
+### Sample-wide damage detection
+
+AGP estimates sample-wide damage without reference alignment. Validated against metaDMG [Michelsen et al. 2022] on 31 real ancient metagenomes:
+
+| Sample | metaDMG (%) | AGP d_max (%) | Channel B LLR | Decision |
+|--------|-------------|---------------|---------------|----------|
+| low_001 | 0.48 | 0.00 | −24,707 | No damage (artifact) |
 | low_005 | 8.37 | 6.27 | +808 | Validated |
-| low_009 | 31.47 | 9.06 | +39631 | Validated |
-| 69_34 | 39.50 | 39.00 | +5332371 | Validated |
-| 119_48 | 44.98 | 44.00 | +3818288 | Validated |
+| low_009 | 31.47 | 9.06 | +39,631 | Validated |
+| 69_34 | 39.50 | 39.00 | +5,332,371 | Validated |
+| 119_48 | 44.98 | 44.00 | +3,818,288 | Validated |
 
-Observed correlation is `r = 0.81` across the 0-55% range.
+<p align="center">
+<img src="https://raw.githubusercontent.com/genomewalker/agp/main/docs/damage_validation_scatter.png" width="600" alt="AGP vs metaDMG validation">
+</p>
 
-## Threshold guidance
+Correlation r = 0.81 across the full 0–55% damage range. The +4.4% bias reflects different estimands: metaDMG analyses only aligned reads while AGP analyses all reads. Channel B prevents false positives; samples low_001–low_004 show elevated terminal T/(T+C) but negative Channel B LLR, correctly rejected as compositional artifacts.
 
-- AT-rich samples (`d_max > 0`): protein tau `0.70`, read tau `0.75`
-- GC-rich samples (`d_max ~= 0`): use ROC/AUC and sample-specific operating points
+---
 
-## Figures
-
-Keep heavyweight figures in the main repo `docs/` and link from wiki:
-
-- `https://github.com/genomewalker/agp/blob/main/docs/benchmark_comparison.png`
-- `https://github.com/genomewalker/agp/blob/main/docs/read_benchmark.png`
-- `https://github.com/genomewalker/agp/blob/main/docs/protein_benchmark.png`
-- `https://github.com/genomewalker/agp/blob/main/docs/damage_validation_scatter.png`
-
-## Repro entry points
-
-1. Tutorial pipeline: [[Quick Start Tutorial]]
-2. Core commands: [[Command Reference]]
-3. Model interpretation: [[Methods and Model]]
