@@ -169,9 +169,13 @@ A conserved internal domain attracts reads that align only to the middle of a re
 
 $$\rho = \frac{\bar{c}_{\mathrm{term}}}{\bar{c}_{\mathrm{mid}}}$$
 
-where the terminal zone width is $e = \mathrm{clamp}(\lfloor L/10 \rfloor,\; 1,\; \lfloor L/2 \rfloor)$ residues at each end. Coverage is accumulated as the EM-weighted sum of alignment overlaps with each zone.
+where the terminal zone width is $e = \mathrm{clamp}(\lfloor L/10 \rfloor,\; 1,\; \lfloor L/2 \rfloor)$ residues at each end. Rather than averaging both terminal zones, the formula uses the **minimum** of the left and right terminal means:
 
-The raw ratio is **normalised** by the theoretically expected ratio for a real gene given the observed mean read alignment length $R$. Without this, short reads (15–50 aa) systematically under-cover terminal positions — a read can only reach position $p$ if it starts within $p$ residues of the terminus — making the raw ratio $0.5$–$0.7$ even for authentic genes. After normalisation, $\rho \approx 1.0$ for real genes regardless of protein length or read length, and $\rho \ll 1$ for interior domain hits.
+$$\rho = \frac{\min(\bar{c}_{\mathrm{left}},\; \bar{c}_{\mathrm{right}})}{\bar{c}_{\mathrm{mid}}}$$
+
+This catches one-sided domain hits: if reads cover only the N-terminal half, $\bar{c}_{\mathrm{right}} \approx 0$ so $\rho \approx 0$ regardless of how well the left terminus is covered. For authentic full-length genes, $\bar{c}_{\mathrm{left}} \approx \bar{c}_{\mathrm{right}}$ so $\min \approx \text{average}$ and the behaviour is unchanged.
+
+The raw ratio is **normalised** by the theoretically expected ratio for a real gene given the observed mean read alignment length $R$. Without this, short reads (15–50 aa) systematically under-cover terminal positions — a read can only reach position $p$ if it starts within $p$ residues of the terminus — making the raw ratio $0.5$–$0.7$ even for authentic genes. The normalisation is derived assuming symmetric coverage (left $\approx$ right), which holds for authentic genes and for the expected model by symmetry. After normalisation, $\rho \approx 1.0$ for real genes regardless of protein length or read length, and $\rho \ll 1$ for any hit (interior or one-sided domain) that leaves one or both ends uncovered.
 
 ```
      reference protein (100 aa)
@@ -187,12 +191,11 @@ Case 1 — interior domain hit (reads avoid both ends):
     4 .           ########################             .
     2 .  #       ############################   #      .
     0 +--+------+----------------------------+--+------+
-       c_term ~ 0.5          c_mid ~ 8       rho_norm ~ 0.06   FAIL ✓
+       left ~ 0   right ~ 0    c_mid ~ 8    rho_norm ~ 0.06   FAIL ✓
 
-  terminal_cov pools both edges: left ~ 0, right ~ 0 → term_mean ~ 0.
-  mid_mean high → ratio very low → correctly rejected.
+  min(0, 0) = 0 → term_mean = 0. Correctly rejected.
 
-Case 2 — N-terminal domain hit (reads only at one end):
+Case 2 — N-terminal domain hit (reads only at left end):
 
   depth
    12 .######                                          .
@@ -202,27 +205,23 @@ Case 2 — N-terminal domain hit (reads only at one end):
     4 .####################### ###                     .
     2 .########################### ####   #            .
     0 +--+------+----------------------------+--+------+
-       left~8, right~0        c_mid ~ 1      rho_norm ~ 2.6   PASS ✗
+       left ~ 8   right ~ 0    c_mid ~ 1    rho_norm ~ 0.0   FAIL ✓
 
-  terminal_cov pools both edges: (left=8 + right=0) / 2 = term_mean ~ 4.
-  middle is lightly covered by the tail of reads → mid_mean ~ 1.
-  rho_norm > 1 → passes the filter even though hit is one-sided.
-  The positional score catches this: reads start near position 0 only.
+  min(8, 0) = 0 → term_mean = 0. Correctly rejected.
 
-Case 3 — C-terminal domain hit (symmetric):
+Case 3 — C-terminal domain hit (reads only at right end):
 
   depth
    12 .                                          ######.
-   10 .                                      #########  .
-    8 .                             #    ##############  .
+   10 .                                      ##########.
+    8 .                             #    ##############.
     6 .                           ####  ################.
-    4 .                      ### #######################.
+    4 .                      ### ########################.
     2 .            #   ####  #############################.
     0 +--+------+----------------------------+--+------+
-       left~0, right~8        c_mid ~ 1      rho_norm ~ 2.4   PASS ✗
+       left ~ 0   right ~ 8    c_mid ~ 1    rho_norm ~ 0.0   FAIL ✓
 
-  Same as Case 2, mirrored. Also not caught by terminal ratio.
-  Positional score catches it: reads all start in the same region.
+  min(0, 8) = 0 → term_mean = 0. Correctly rejected.
 
 Case 4 — authentic gene (reads cover uniformly):
 
@@ -233,12 +232,14 @@ Case 4 — authentic gene (reads cover uniformly):
     6 .###########################################      .
     4 .###########################################      .
     0 +-------------------------------------------+----+
-       c_term ~ 7            c_mid ~ 9          rho_norm ~ 0.79   PASS ✓
+       left ~ 7   right ~ 7    c_mid ~ 9    rho_norm ~ 0.78   PASS ✓
+
+  min(7, 7) ≈ average. Symmetric coverage → ratio unaffected by min.
 ```
 
-**Key insight:** because `terminal_cov` pools both edges, the terminal ratio specifically targets **Case 1** (interior domain hits where *both* ends are uncovered). For one-sided domain hits (Cases 2 and 3), the non-empty edge partially compensates the empty one, producing a ratio ≥ 1. These are instead caught by the positional score, which detects reads starting at a narrow range of positions.
+**Key insight:** using `min(left_mean, right_mean)` the terminal ratio now catches all three spurious patterns — interior domain hits (Case 1), N-terminal domain hits (Case 2), and C-terminal domain hits (Case 3). For authentic full-length genes (Case 4), coverage is symmetric so min ≈ average and the normalised ratio remains ~1.
 
-The two filters are complementary: the positional score catches reads piled at any single location on the protein, while the terminal ratio catches reads that collectively avoid both ends.
+The two filters are still complementary for mixed patterns: the positional score additionally catches reads piled at any single location on the protein (e.g. a short conserved motif), while the terminal ratio catches any hit that leaves at least one end uncovered.
 
 | Filter | Detects | Spurious pattern | aDNA robustness |
 |--------|---------|------------------|-----------------|
