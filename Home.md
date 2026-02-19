@@ -58,11 +58,11 @@ After search, `damage-annotate` scores each protein hit for authentic ancient da
 
 **Terminal evidence (BF_terminal).** The per-read `p_read` from Pass 2.
 
-**Site evidence (BF_sites).** The alignment is inspected for amino acid substitutions that are consistent with C→T or G→A damage: R→W, H→Y, Q→*, E→K, D→N, R→K. Each such substitution at a position near the read terminus contributes positive evidence; substitutions in the interior, where damage is rare, contribute near-zero evidence.
+**Site evidence (BF_sites).** The alignment is inspected for amino acid substitutions consistent with C→T or G→A damage: R→W, H→Y, Q→*, E→K, D→N, R→K. Each such substitution near the read terminus contributes positive evidence.
 
-**Identity evidence (BF_identity).** Ancient proteins match their reference proteins *better* than modern spurious hits do, because they come from organisms genuinely related to the reference. Alignment identity above 0.90 provides modest positive evidence; low identity provides negative evidence.
+**Identity evidence (BF_identity).** Ancient proteins match their reference proteins *better* than modern spurious hits do. Alignment identity above 0.90 provides modest positive evidence; low identity provides negative evidence.
 
-EM reassignment resolves multi-mapping reads (reads that hit multiple reference proteins) by distributing them probabilistically based on alignment scores and damage probability, converging in 5–15 iterations.
+EM reassignment resolves multi-mapping reads by distributing them probabilistically based on alignment scores and damage probability, converging in 5–15 iterations.
 
 The final output is a per-protein Bayesian posterior: the probability that a protein's read support reflects authentic ancient DNA rather than modern contamination or noise.
 
@@ -70,7 +70,16 @@ The final output is a per-protein Bayesian posterior: the probability that a pro
 
 ## Installation
 
-Requires C++20 compiler (GCC 10+ or Clang 12+), CMake 3.18+, and zlib.
+Requires C++20 compiler (GCC 10+ or Clang 12+), CMake 3.18+, zlib, and zstd.
+
+The easiest way to get all build dependencies is via conda:
+
+```bash
+conda env create -f environment.yml
+conda activate agp
+```
+
+Then build:
 
 ```bash
 git clone https://github.com/genomewalker/agp.git
@@ -82,15 +91,6 @@ make -j$(nproc)
 
 ---
 
-## Documentation scope
-
-- **README (this file):** installation, quick intro, command usage, and output schemas.
-- **Wiki:** long-form methods derivations, benchmark deep dives, and figure-heavy discussion.
-
-If you maintain both, keep CLI behavior and examples in README, and move evolving narrative analysis to the wiki: `https://github.com/genomewalker/agp/wiki`.
-
----
-
 ## Quick start
 
 ### 5-minute tutorial run (recommended)
@@ -99,7 +99,6 @@ AGP ships a reproducible tutorial in `examples/tutorial/` with:
 - `reads.fq.gz` (KapK synthetic ancient reads)
 - `ref_proteins.faa.gz` (matched reference subset)
 - `run_tutorial.sh` (end-to-end pipeline)
-- `data/benchmark_summary.tsv` (benchmark-derived fixture used for docs/tests)
 
 Run it:
 
@@ -108,38 +107,18 @@ cd examples/tutorial
 AGP=../../build/agp DB=./ref_proteins.faa.gz bash run_tutorial.sh
 ```
 
-Equivalent core commands (from `run_tutorial.sh`):
-
-```bash
-# 1) predict
-agp predict -i reads.fq.gz -o out/predictions.gff \
-  --fasta-aa out/proteins.faa --damage-index out/predictions.agd --adaptive -t 8
-
-# 2) search
-mmseqs easy-search out/proteins.faa ref_proteins.faa.gz out/hits.tsv out/tmp \
-  --format-output "query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,qlen,tlen,qaln,taln" \
-  --threads 8
-
-# 3) build EMI
-agp hits2emi -i out/hits.tsv -o out/hits.emi --damage-index out/predictions.agd -t 8
-
-# 4) damage annotation
-agp damage-annotate --emi out/hits.emi --damage-index out/predictions.agd \
-  -o out/annotated.tsv --gene-summary out/gene_summary.tsv --auto-calibrate-spurious -t 8
-```
+See [[Quick Start Tutorial]] for step-by-step commands and expected outputs.
 
 ### Sample damage assessment only
-
-If you only want a fast sample-level damage profile:
 
 ```bash
 agp sample-damage reads.fq.gz
 ```
 
-Output (JSON, current schema):
+Output (JSON):
 ```json
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "input": "reads.fq.gz",
   "domain": "gtdb",
   "sequences": 50000,
@@ -154,30 +133,14 @@ Output (JSON, current schema):
 }
 ```
 
-Note: `d_max` values in `sample-damage` JSON are reported as percentages (0-100), not fractions.
-
-### Full functional profiling pipeline (custom data)
-
-```bash
-# 1. Predict genes with damage model (produces proteins and damage index)
-agp predict -i reads.fq.gz -o out.gff \
-    --fasta-aa-masked search.faa \
-    --damage-index out.agd \
-    --adaptive
-
-# 2. Search against a reference database with aDNA-optimized settings
-mmseqs easy-search search.faa kegg_genes.faa hits.tsv tmp/ \
-    --format-output "query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,qlen,tlen,qaln,taln"
-
-# 3. Convert hits to columnar index (embeds damage probabilities)
-agp hits2emi -i hits.tsv -o hits.emi --damage-index out.agd -t 16
-
-# 4. Annotate hits with per-protein Bayesian damage scores
-agp damage-annotate --emi hits.emi -o annotated_hits.tsv -t 16
-```
-
-The `--fasta-aa-masked` output replaces damage-induced stop codons with X so MMseqs2 can align across them.
-If you have a VTML20 matrix, you can add `--sub-mat <VTML20.out> --seed-sub-mat <VTML20.out>` to `mmseqs easy-search`.
+`d_max` values are reported as percentages (0–100).
 
 ---
 
+## Wiki pages
+
+- [[Quick Start Tutorial]] — step-by-step pipeline with expected outputs
+- [[Command Reference]] — all CLI flags
+- [[Output Formats]] — GFF3, AGD, EMI, and TSV schemas
+- [[Methods and Model]] — damage model math, Bayesian scoring, EM, frame scoring
+- [[Benchmarks]] — gene prediction and damage classification results
