@@ -25,7 +25,7 @@ Benchmarked on 18.3 million synthetic ancient DNA reads from the KapK community 
 AGP and BLASTX have equivalent functional recall (~68%), both far exceeding FGS-rs (19%). FGS-rs treats damage-induced stop codons as real stops, discarding most ancient reads. AGP produces 1.4% higher identity hits than BLASTX and runs ~1.5× faster. Throughput: ~35,000 sequences/second (8 threads, SIMD).
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/genomewalker/agp/main/docs/benchmark_comparison.png" width="700" alt="Method comparison: AGP, BLASTX, FGS-rs">
+<img src="benchmark_comparison.png" width="700" alt="Method comparison: AGP, BLASTX, FGS-rs">
 </p>
 
 ### Read-level damage classification
@@ -39,7 +39,7 @@ AGP and BLASTX have equivalent functional recall (~68%), both far exceeding FGS-
 | Overall | 0.851 | |
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/genomewalker/agp/main/docs/read_benchmark.png" width="800" alt="Read-level damage classification">
+<img src="read_benchmark.png" width="800" alt="Read-level damage classification">
 </p>
 
 ### Protein damage classification
@@ -53,7 +53,7 @@ After EM reassignment, `damage-annotate` computes `assign_mean_posterior`, the E
 | Overall | 0.875 | |
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/genomewalker/agp/main/docs/protein_benchmark.png" width="800" alt="Protein damage classification: AUC 0.948 AT-rich">
+<img src="protein_benchmark.png" width="800" alt="Protein damage classification: AUC 0.948 AT-rich">
 </p>
 
 Averaging over multiple reads per protein substantially improves discrimination (+10% AUC for AT-rich, +15% for GC-rich).
@@ -77,7 +77,7 @@ AGP estimates sample-wide damage without reference alignment. Validated against 
 | 119_48 | 44.98 | 44.00 | +3,818,288 | Validated |
 
 <p align="center">
-<img src="https://raw.githubusercontent.com/genomewalker/agp/main/docs/damage_validation_scatter.png" width="600" alt="AGP vs metaDMG validation">
+<img src="damage_validation_scatter.png" width="600" alt="AGP vs metaDMG validation">
 </p>
 
 Correlation r = 0.81 across the full 0–55% damage range. The +4.4% bias reflects different estimands: metaDMG analyses only aligned reads while AGP analyses all reads. Channel B prevents false positives; samples low_001–low_004 show elevated terminal T/(T+C) but negative Channel B LLR, correctly rejected as compositional artifacts.
