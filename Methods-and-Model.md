@@ -174,28 +174,69 @@ where the terminal zone width is $e = \mathrm{clamp}(\lfloor L/10 \rfloor,\; 1,\
 The raw ratio is **normalised** by the theoretically expected ratio for a real gene given the observed mean read alignment length $R$. Without this, short reads (15–50 aa) systematically under-cover terminal positions — a read can only reach position $p$ if it starts within $p$ residues of the terminus — making the raw ratio $0.5$–$0.7$ even for authentic genes. After normalisation, $\rho \approx 1.0$ for real genes regardless of protein length or read length, and $\rho \ll 1$ for interior domain hits.
 
 ```
-     reference protein
-     |-- edge --|----------- middle -----------|-- edge --|
+     reference protein (100 aa)
+     |<- edge ->|<-------------- middle -------------->|<- edge ->|
 
-Spurious (interior domain) — reads avoid both ends:
-
-  depth
-   10 .          ##############################          .
-    8 .          ##############################          .
-    5 .          ##############################          .
-    2 .    #     ##############################     #    .
-    0 '----+-----+------------------------------+-----+----'
-      c_term ~ 0.5        c_mid ~ 9        rho_normalised ~ 0.06   FAIL
-
-Authentic (real gene) — reads cover uniformly:
+Case 1 — interior domain hit (reads avoid both ends):
 
   depth
-   10 ##################################################
-    8 ##################################################
-    5 ##################################################
-    0 '------------------------------------------------'
-      c_term ~ 9          c_mid ~ 9        rho_normalised ~ 1.00   PASS
+   12 .                    ###                         .
+   10 .                 ########                       .
+    8 .               ############                     .
+    6 .             ##################                 .
+    4 .           ########################             .
+    2 .  #       ############################   #      .
+    0 +--+------+----------------------------+--+------+
+       c_term ~ 0.5          c_mid ~ 8       rho_norm ~ 0.06   FAIL ✓
+
+  terminal_cov pools both edges: left ~ 0, right ~ 0 → term_mean ~ 0.
+  mid_mean high → ratio very low → correctly rejected.
+
+Case 2 — N-terminal domain hit (reads only at one end):
+
+  depth
+   12 .######                                          .
+   10 .##########                                      .
+    8 .##############    #                             .
+    6 .################## ##                           .
+    4 .####################### ###                     .
+    2 .########################### ####   #            .
+    0 +--+------+----------------------------+--+------+
+       left~8, right~0        c_mid ~ 1      rho_norm ~ 2.6   PASS ✗
+
+  terminal_cov pools both edges: (left=8 + right=0) / 2 = term_mean ~ 4.
+  middle is lightly covered by the tail of reads → mid_mean ~ 1.
+  rho_norm > 1 → passes the filter even though hit is one-sided.
+  The positional score catches this: reads start near position 0 only.
+
+Case 3 — C-terminal domain hit (symmetric):
+
+  depth
+   12 .                                          ######.
+   10 .                                      #########  .
+    8 .                             #    ##############  .
+    6 .                           ####  ################.
+    4 .                      ### #######################.
+    2 .            #   ####  #############################.
+    0 +--+------+----------------------------+--+------+
+       left~0, right~8        c_mid ~ 1      rho_norm ~ 2.4   PASS ✗
+
+  Same as Case 2, mirrored. Also not caught by terminal ratio.
+  Positional score catches it: reads all start in the same region.
+
+Case 4 — authentic gene (reads cover uniformly):
+
+  depth
+   12 .  #      #   #      ##    #       ##   #        .
+   10 . ###  ## ###  ##  #####  ###  ##  ###  ##        .
+    8 .###########################################      .
+    6 .###########################################      .
+    4 .###########################################      .
+    0 +-------------------------------------------+----+
+       c_term ~ 7            c_mid ~ 9          rho_norm ~ 0.79   PASS ✓
 ```
+
+**Key insight:** because `terminal_cov` pools both edges, the terminal ratio specifically targets **Case 1** (interior domain hits where *both* ends are uncovered). For one-sided domain hits (Cases 2 and 3), the non-empty edge partially compensates the empty one, producing a ratio ≥ 1. These are instead caught by the positional score, which detects reads starting at a narrow range of positions.
 
 The two filters are complementary: the positional score catches reads piled at any single location on the protein, while the terminal ratio catches reads that collectively avoid both ends.
 
