@@ -22,29 +22,31 @@ $|\mathcal{S}|$ is the number of distinct alignment start positions, $n$ is the 
   reference protein (100 aa)
   |<-------- 0-50 aa -------->|<-------- 50-100 aa ------->|
 
-Spurious (motif hit) - all reads pile up in one region:
+Spurious (conserved motif hit) — reads cluster at a single locus:
 
   coverage
-  10 |          ################
-   8 |          ################
-   6 |          ################
-   4 |          ################
-   2 |          ################
+  12 |          ##
+  10 |         ####
+   8 |        ######
+   6 |       ########
+   4 |      ##########
+   2 |     ############
      |---+------+------+------+-
      0  10     40     70    100
 
-  w_span = 0.12,  d_uniq = 0.55,  s_pos = 0.26   FAIL
+  w_span = 0.14,  d_uniq = 0.46,  s_pos = 0.25   FAIL
 
-Authentic (real gene) - reads start across the full length:
+Authentic (real gene) — reads start across the full length:
 
   coverage
-   6 | #  ##  #  #   #  ##  # #
-   4 | #  ##  #  #   #  ##  # #
-   2 | ## ## ##  ## ##  ## ## #
+   8 | ## #  # ## # ## #  ##  #  ## #
+   6 | ## ## # ## # ## ## ##  ## ## #
+   4 | ## ## ### ## ### ### # ## ###
+   2 | #### ##### #### #### #### ###
      |---+------+------+------+-
      0  10     40     70    100
 
-  w_span = 0.88,  d_uniq = 1.00,  s_pos = 0.94   PASS
+  w_span = 0.98,  d_uniq = 1.00,  s_pos = 0.99   PASS
 ```
 
 **aDNA robustness: high.** The positional score measures read start diversity, not depth, and is unaffected by damage or differential preservation. It is the preferred filter for ancient DNA.
@@ -65,55 +67,56 @@ The raw ratio is **normalised** by the theoretically expected ratio for a real g
   reference protein (100 aa)
   |<- 10aa ->|<-------------- middle (80 aa) -------------->|<- 10aa ->|
 
-Case 1 - interior domain hit (conserved internal domain, ends uncovered):
+Case 1 — interior domain hit (conserved internal domain, ends uncovered):
 
   coverage
-  10 |          ########################################
-   8 |          ########################################
-   6 |          ########################################
-   4 |          ########################################
-   2 |          ########################################
+  12 |           ## # ##  # ## ##  ### ## # ##  # ##
+  10 |          #### ##  ## ## ###  ### ## # ##  ####
+   8 |          #####################################
+   6 |          #####################################
+   4 |          ######################################
      |---+------+-------------------------------+------+-
      0  10     20                              80     100
 
-  left ~ 0   right ~ 0   c_mid ~ 8   rho_norm ~ 0.06   FAIL
+  left ~ 0   right ~ 0   c_mid ~ 8.4   rho_norm ~ 0.04   FAIL
 
-Case 2 - N-terminal domain hit (left end covered, right end bare):
+Case 2 — N-terminal domain hit (left end covered, right end bare):
 
   coverage
-  10 | ########################
-   8 | ########################
-   6 | ########################
-   4 | ########################
-   2 | ########################
+  12 | ## # ## #
+  10 | #### ## ##
+   8 | ##########
+   6 | ###########
+   4 | ############
      |---+------+-------------------------------+------+-
      0  10     20                              80     100
 
-  left ~ 8   right ~ 0   c_mid ~ 1   rho_norm ~ 0.0    FAIL
+  left ~ 8.6   right ~ 0   c_mid ~ 1.4   rho_norm ~ 0.02   FAIL
 
-Case 3 - C-terminal domain hit (right end covered, left end bare):
+Case 3 — C-terminal domain hit (right end covered, left end bare):
 
   coverage
-  10 |                              ########################
-   8 |                              ########################
-   6 |                              ########################
-   4 |                              ########################
-   2 |                              ########################
+  12 |                                       # ## ## #
+  10 |                                      ## ## ## ##
+   8 |                                      ##########
+   6 |                                     ###########
+   4 |                                     ############
      |---+------+-------------------------------+------+-
      0  10     20                              80     100
 
-  left ~ 0   right ~ 8   c_mid ~ 1   rho_norm ~ 0.0    FAIL
+  left ~ 0   right ~ 8.2   c_mid ~ 1.4   rho_norm ~ 0.02   FAIL
 
-Case 4 - authentic gene (reads spread across full length):
+Case 4 — authentic gene (reads spread across full length):
 
   coverage
-  10 | ##  # ## #  ##  # ## #  ##  # ## #  ##  # ## #  ##  # ##
-   8 | ##  # ## #  ##  # ## #  ##  # ## #  ##  # ## #  ##  # ##
-   6 | ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ##
+  12 | # #  ##  # ## # #  ## ##  # # ##  # ## # # ##  # #
+  10 | # ## ##  # ## # ## ## ## ## # ##  # ## # # ## ## ##
+   8 | # ## ## ## ## # ## ## ## ## # ### # ## ### ## ## ##
+   6 | ### ## ## ## ## ## ## ## ## ### ## # ## ### ## ## ##
      |---+------+-------------------------------+------+-
      0  10     20                              80     100
 
-  left ~ 7   right ~ 7   c_mid ~ 9   rho_norm ~ 0.78   PASS
+  left ~ 7.4   right ~ 6.8   c_mid ~ 9.6   rho_norm ~ 0.78   PASS
 ```
 
 **aDNA robustness: moderate.** The normalisation corrects for read-length geometry but cannot correct for **differential preservation**:
