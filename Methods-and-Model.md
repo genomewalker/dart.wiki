@@ -6,13 +6,13 @@ Post-mortem deamination hydrolytically removes the amine group from cytosine, co
 
 $$\delta(p) = d_{\max} \cdot e^{-\lambda p}$$
 
-$d_{\max}$ is the substitution rate at the outermost position, reflecting both the age of the sample and preservation conditions. $\lambda$ is the decay constant (typically 0.2–0.5 nats/position), controlling how deep into the read the damage signal extends. The characteristic half-life is $t_{1/2} = \ln(2) / \lambda$, roughly 1.4 to 3.5 positions. AGP estimates both parameters from the data in Pass 1, fitting the observed T/(T+C) profile to this model via maximum likelihood.
+$d_{\max}$ is the substitution rate at the outermost position, reflecting both the age of the sample and preservation conditions. $\lambda$ is the decay constant (typically 0.2–0.5 nats/position), controlling how deep into the read the damage signal extends. The characteristic half-life is $t_{1/2} = \ln(2) / \lambda$, roughly 1.4 to 3.5 positions. DART estimates both parameters from the data in Pass 1, fitting the observed T/(T+C) profile to this model via maximum likelihood.
 
 Single-stranded library preparation (e.g. uracil-tolerant protocols, without UDG treatment) typically shows the full 5′ C→T gradient independently on both strands. Double-stranded protocols show a mirror-image pattern: 5′ C→T and 3′ G→A, though the exact profile depends on UDG treatment and ligation chemistry.
 
 ### Two-channel damage validation
 
-Reference-free damage detection faces a fundamental ambiguity: elevated terminal T/(T+C) can result from either genuine C→T deamination **or** a high baseline T content in the organism's genome (compositional confounding). AGP resolves this with two independent channels that respond differently to each cause.
+Reference-free damage detection faces a fundamental ambiguity: elevated terminal T/(T+C) can result from either genuine C→T deamination **or** a high baseline T content in the organism's genome (compositional confounding). DART resolves this with two independent channels that respond differently to each cause.
 
 **Channel A: nucleotide frequency enrichment**
 
@@ -84,7 +84,7 @@ Additive fusion in log-odds space assumes the three Bayes factors are conditiona
 
 ### EM multi-mapping resolution
 
-In complex metagenomes, short reads often align equally well to multiple reference proteins. AGP uses Expectation-Maximisation (EM) [Dempster et al. 1977] to redistribute ambiguous reads based on reference abundance.
+In complex metagenomes, short reads often align equally well to multiple reference proteins. DART uses Expectation-Maximisation (EM) [Dempster et al. 1977] to redistribute ambiguous reads based on reference abundance.
 
 **E-step:** Compute soft assignments (responsibilities) for each read $i$ to reference $j$:
 
@@ -102,7 +102,7 @@ Convergence is assessed by the relative change in log-likelihood between iterati
 
 ### Frame scoring
 
-AGP evaluates all six reading frames for each read and selects the frame with the highest composite coding score. The score is a weighted product of signals:
+DART evaluates all six reading frames for each read and selects the frame with the highest composite coding score. The score is a weighted product of signals:
 
 | Signal | Weight | Description |
 |--------|--------|-------------|

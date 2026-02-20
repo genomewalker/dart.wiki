@@ -1,6 +1,6 @@
 # Quick Start Tutorial
 
-This page mirrors `examples/tutorial/run_tutorial.sh` and is the fastest way to verify AGP end-to-end.
+This page mirrors `examples/tutorial/run_tutorial.sh` and is the fastest way to verify DART end-to-end.
 
 ## Inputs
 
@@ -12,7 +12,7 @@ Located in `examples/tutorial/`:
 
 ## Prerequisites
 
-- Build AGP:
+- Build DART:
   ```bash
   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
   cmake --build build -j8
@@ -41,7 +41,7 @@ DB=./ref_proteins.faa.gz bash run_tutorial.sh
 cd examples/tutorial
 mkdir -p output/tmp
 
-../../build/agp predict \
+../../build/dart predict \
   -i reads.fq.gz \
   -o output/predictions.gff \
   --fasta-aa output/proteins.faa \
@@ -51,7 +51,7 @@ mkdir -p output/tmp
 
 **Output:**
 ```
-Ancient Gene Predictor v0.4.0
+DART v0.4.0
 Input: reads.fq.gz
 Output: output/predictions.gff
 Domain: gtdb
@@ -109,7 +109,7 @@ Time for merging to hits.tsv: 0h 0m 0s 267ms
 ### Step 3 - Build EMI index
 
 ```bash
-../../build/agp hits2emi \
+../../build/dart hits2emi \
   -i output/hits.tsv \
   -o output/hits.emi \
   --damage-index output/predictions.agd \
@@ -139,7 +139,7 @@ Throughput: 155946 rows/sec
 ### Step 4 - Damage annotation
 
 ```bash
-../../build/agp damage-annotate \
+../../build/dart damage-annotate \
   --emi output/hits.emi \
   --damage-index output/predictions.agd \
   -o output/annotated.tsv \

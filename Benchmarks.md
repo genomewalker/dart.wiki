@@ -10,7 +10,7 @@ Benchmarked on 18.3 million synthetic ancient DNA reads from the KapK community 
 
 | Method | Recall | Precision | Avg Identity |
 |--------|--------|-----------|--------------|
-| AGP | 67.6% | **97.2%** | **96.2%** |
+| DART | 67.6% | **97.2%** | **96.2%** |
 | MMseqs2 blastx [Steinegger & Söding 2017] | **68.5%** | 96.3% | 94.8% |
 | FGS-rs [Van der Jeugt et al. 2022] | 19.1% | 95.3% | 94.2% |
 
@@ -18,14 +18,14 @@ Benchmarked on 18.3 million synthetic ancient DNA reads from the KapK community 
 
 | Method | Predict | Search | Total |
 |--------|---------|--------|-------|
-| AGP | 149 s | 4 min | ~6.5 min |
+| DART | 149 s | 4 min | ~6.5 min |
 | MMseqs2 blastx | N/A | 10 min | ~10 min |
 | FGS-rs | ~18 s | 4 min | ~4.5 min |
 
-AGP and BLASTX have equivalent functional recall (~68%), both far exceeding FGS-rs (19%). FGS-rs treats damage-induced stop codons as real stops, discarding most ancient reads. AGP produces 1.4% higher identity hits than BLASTX and runs ~1.5× faster. Throughput: ~35,000 sequences/second (8 threads, SIMD).
+DART and BLASTX have equivalent functional recall (~68%), both far exceeding FGS-rs (19%). FGS-rs treats damage-induced stop codons as real stops, discarding most ancient reads. DART produces 1.4% higher identity hits than BLASTX and runs ~1.5× faster. Throughput: ~35,000 sequences/second (8 threads, SIMD).
 
 <p align="center">
-<img src="benchmark_comparison.png" width="700" alt="Method comparison: AGP, BLASTX, FGS-rs">
+<img src="benchmark_comparison.png" width="700" alt="Method comparison: DART, BLASTX, FGS-rs">
 </p>
 
 ### Read-level damage classification
@@ -58,7 +58,7 @@ After EM reassignment, `damage-annotate` computes `assign_mean_posterior`, the E
 
 Averaging over multiple reads per protein substantially improves discrimination (+10% AUC for AT-rich, +15% for GC-rich).
 
-**Note on GC-rich samples and threshold selection.** C→T deamination creates a T/(T+C) terminal enrichment proportional to `d_max × (1 − baseline_C)`. In GC-rich organisms (baseline C ~27%), this enrichment is inherently weak even at high damage rates; AGP correctly sets d_max ≈ 0, and discrimination relies on alignment identity and EM posterior evidence rather than a damage magnitude signal. Consequently, a single classification threshold appropriate for AT-rich samples (where `d_max > 0`) is not meaningful for GC-rich samples. We therefore report precision/recall/F1 for AT-rich samples only; GC-rich performance is captured by AUC-ROC (threshold-independent). In practice, AGP reports `d_max` per sample, allowing users to apply regime-specific thresholds.
+**Note on GC-rich samples and threshold selection.** C→T deamination creates a T/(T+C) terminal enrichment proportional to `d_max × (1 − baseline_C)`. In GC-rich organisms (baseline C ~27%), this enrichment is inherently weak even at high damage rates; DART correctly sets d_max ≈ 0, and discrimination relies on alignment identity and EM posterior evidence rather than a damage magnitude signal. Consequently, a single classification threshold appropriate for AT-rich samples (where `d_max > 0`) is not meaningful for GC-rich samples. We therefore report precision/recall/F1 for AT-rich samples only; GC-rich performance is captured by AUC-ROC (threshold-independent). In practice, DART reports `d_max` per sample, allowing users to apply regime-specific thresholds.
 
 **Recommended thresholds for real data:**
 - AT-rich samples (d_max > 0): τ = **0.70** at protein level (P=99.7%, R=89.5%, F1=0.943), τ = **0.75** at read level (P=98.4%, R=71.3%, F1=0.827)
@@ -66,9 +66,9 @@ Averaging over multiple reads per protein substantially improves discrimination 
 
 ### Sample-wide damage detection
 
-AGP estimates sample-wide damage without reference alignment. Validated against metaDMG [Michelsen et al. 2022] on 31 real ancient metagenomes:
+DART estimates sample-wide damage without reference alignment. Validated against metaDMG [Michelsen et al. 2022] on 31 real ancient metagenomes:
 
-| Sample | metaDMG (%) | AGP d_max (%) | Channel B LLR | Decision |
+| Sample | metaDMG (%) | DART d_max (%) | Channel B LLR | Decision |
 |--------|-------------|---------------|---------------|----------|
 | low_001 | 0.48 | 0.00 | −24,707 | No damage (artifact) |
 | low_005 | 8.37 | 6.27 | +808 | Validated |
@@ -77,10 +77,10 @@ AGP estimates sample-wide damage without reference alignment. Validated against 
 | 119_48 | 44.98 | 44.00 | +3,818,288 | Validated |
 
 <p align="center">
-<img src="damage_validation_scatter.png" width="600" alt="AGP vs metaDMG validation">
+<img src="damage_validation_scatter.png" width="600" alt="DART vs metaDMG validation">
 </p>
 
-Correlation r = 0.81 across the full 0–55% damage range. The +4.4% bias reflects different estimands: metaDMG analyses only aligned reads while AGP analyses all reads. Channel B prevents false positives; samples low_001–low_004 show elevated terminal T/(T+C) but negative Channel B LLR, correctly rejected as compositional artifacts.
+Correlation r = 0.81 across the full 0–55% damage range. The +4.4% bias reflects different estimands: metaDMG analyses only aligned reads while DART analyses all reads. Channel B prevents false positives; samples low_001–low_004 show elevated terminal T/(T+C) but negative Channel B LLR, correctly rejected as compositional artifacts.
 
 ---
 

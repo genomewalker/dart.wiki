@@ -1,13 +1,13 @@
-# AGP: Ancient Gene Predictor
+# DART: DART
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-AGP translates ancient DNA (aDNA) reads into proteins for functional annotation. It predicts protein-coding genes from short, degraded metagenomic sequences while accounting for post-mortem DNA damage that corrupts standard translation.
+DART translates ancient DNA (aDNA) reads into proteins for functional annotation. It predicts protein-coding genes from short, degraded metagenomic sequences while accounting for post-mortem DNA damage that corrupts standard translation.
 
 ## Overview
 
 <p align="center">
-<img src="agp_pipeline.png" width="700" alt="AGP pipeline: three-row overview">
+<img src="agp_pipeline.png" width="700" alt="DART pipeline: three-row overview">
 </p>
 
 The pipeline runs in three stages. **Pass 1** scans all reads to measure the sample's damage level. **Pass 2** translates reads into proteins using that damage estimate to rescue genes that would otherwise be missed. **Functional annotation** searches those proteins against databases and scores each hit for authentic ancient damage.
@@ -22,7 +22,7 @@ This causes two practical problems for bioinformatics:
 
 1. **False stop codons.** A C→T change at certain codon positions turns a coding codon into a stop codon (e.g., CAA → TAA). Standard gene predictors see the stop and truncate or discard the gene, even though the *real* sequence had no stop there. A heavily damaged ancient sample can lose 30–50% of its genes this way.
 
-2. **False positives.** Some modern samples happen to be rich in T at read termini due to biology, not damage. Naively measuring "how much T is at the ends" gives a false alarm. AGP uses a second, independent signal (stop codon conversion rates) to confirm whether the enrichment is real damage or just natural sequence composition.
+2. **False positives.** Some modern samples happen to be rich in T at read termini due to biology, not damage. Naively measuring "how much T is at the ends" gives a false alarm. DART uses a second, independent signal (stop codon conversion rates) to confirm whether the enrichment is real damage or just natural sequence composition.
 
 ---
 
@@ -30,11 +30,11 @@ This causes two practical problems for bioinformatics:
 
 ### Step 1: Measure damage without a reference genome
 
-AGP scans all reads *before* any gene prediction to estimate how damaged the sample is. It uses two independent signals:
+DART scans all reads *before* any gene prediction to estimate how damaged the sample is. It uses two independent signals:
 
-**Channel A: terminal nucleotide frequencies.** In a damaged sample, C→T events increase the fraction of T at read ends. AGP measures T/(T+C) at each position from the 5′ terminus and fits an exponential decay curve. The amplitude at position 0 is `d_max` (maximum damage rate), and the decay constant is `λ`.
+**Channel A: terminal nucleotide frequencies.** In a damaged sample, C→T events increase the fraction of T at read ends. DART measures T/(T+C) at each position from the 5′ terminus and fits an exponential decay curve. The amplitude at position 0 is `d_max` (maximum damage rate), and the decay constant is `λ`.
 
-**Channel B: stop codon conversion.** Codons CAA, CAG, and CGA are one C→T change away from becoming stop codons. AGP counts these stop-codon conversions separately at terminal versus interior positions. Real damage produces *more* stops near the ends. Natural composition variation does not; it produces equally elevated stops everywhere.
+**Channel B: stop codon conversion.** Codons CAA, CAG, and CGA are one C→T change away from becoming stop codons. DART counts these stop-codon conversions separately at terminal versus interior positions. Real damage produces *more* stops near the ends. Natural composition variation does not; it produces equally elevated stops everywhere.
 
 If Channel A fires but Channel B is flat, the sample is flagged as a **compositional artifact** and `d_max` is set to zero. This prevents false positives in AT-rich organisms where terminal T enrichment is biological rather than chemical.
 
@@ -42,7 +42,7 @@ The output is a `SampleProfile`: a compact damage model with `d_max`, decay cons
 
 ### Step 2: Translate reads with damage awareness
 
-Standard six-frame translation fails on ancient DNA because damage-induced stop codons break reading frames. AGP rescues genes in two ways:
+Standard six-frame translation fails on ancient DNA because damage-induced stop codons break reading frames. DART rescues genes in two ways:
 
 **Damage-aware frame scoring.** Each candidate reading frame is scored using codon usage, hexamer patterns, and amino acid composition. In damage-aware mode, stop codons near the 5′ end are penalised less if they sit at positions where the sample's damage model predicts a high probability of C→T conversion. A stop that is 80% likely to be a damage artifact barely hurts the frame score; a stop in the middle of a long interior region counts heavily.
 
@@ -76,14 +76,14 @@ The easiest way to get all build dependencies is via conda:
 
 ```bash
 conda env create -f environment.yml
-conda activate agp
+conda activate dart
 ```
 
 Then build:
 
 ```bash
-git clone https://github.com/genomewalker/agp.git
-cd agp
+git clone https://github.com/genomewalker/dart.git
+cd dart
 mkdir build && cd build
 cmake -DCMAKE_BUILD_TYPE=Release ..
 make -j$(nproc)
@@ -95,7 +95,7 @@ make -j$(nproc)
 
 ### 5-minute tutorial run (recommended)
 
-AGP ships a reproducible tutorial in `examples/tutorial/` with:
+DART ships a reproducible tutorial in `examples/tutorial/` with:
 - `reads.fq.gz` (KapK synthetic ancient reads)
 - `ref_proteins.faa.gz` (matched reference subset)
 - `run_tutorial.sh` (end-to-end pipeline)
@@ -104,7 +104,7 @@ Run it:
 
 ```bash
 cd examples/tutorial
-AGP=../../build/agp DB=./ref_proteins.faa.gz bash run_tutorial.sh
+DART=../../build/dart DB=./ref_proteins.faa.gz bash run_tutorial.sh
 ```
 
 See [[Quick Start Tutorial]] for step-by-step commands and expected outputs.
@@ -112,7 +112,7 @@ See [[Quick Start Tutorial]] for step-by-step commands and expected outputs.
 ### Sample damage assessment only
 
 ```bash
-agp sample-damage reads.fq.gz
+dart sample-damage reads.fq.gz
 ```
 
 Output (JSON):

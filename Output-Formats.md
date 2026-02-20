@@ -50,7 +50,7 @@ Per-read output from `damage-annotate`:
 
 | Column | Description |
 |--------|-------------|
-| p_read | Per-read damage probability from AGP predict |
+| p_read | Per-read damage probability from DART predict |
 | ct_sites | C→T substitution count at protein level |
 | ga_sites | G→A substitution count at protein level |
 | posterior | Bayesian posterior probability of damage |

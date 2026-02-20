@@ -8,22 +8,22 @@ Fastest reproducible pipeline:
 
 ```bash
 cd examples/tutorial
-AGP=../../build/agp DB=./ref_proteins.faa.gz bash run_tutorial.sh
+DART=../../build/dart DB=./ref_proteins.faa.gz bash run_tutorial.sh
 ```
 
 Useful environment variables:
-- `AGP` path to AGP binary (default `agp`)
+- `DART` path to DART binary (default `dart`)
 - `DB` protein FASTA or MMseqs2 DB (required)
 - `MMSEQS` path to MMseqs2 binary (default `mmseqs`)
 - `THREADS` thread count (default `8`)
 - `VTML` optional VTML20 matrix path
 
-## `agp predict`
+## `dart predict`
 
 Main gene prediction command.
 
 ```bash
-agp predict -i reads.fq.gz -o predictions.gff [options]
+dart predict -i reads.fq.gz -o predictions.gff [options]
 ```
 
 Important options:
@@ -36,20 +36,20 @@ Important options:
 - `--domain {gtdb,fungi,plant,protozoa,invertebrate,viral}`
 - `--threads N`
 
-## `agp sample-damage`
+## `dart sample-damage`
 
 Pass-1 sample damage profiling only.
 
 ```bash
-agp sample-damage reads.fq.gz [options]
+dart sample-damage reads.fq.gz [options]
 ```
 
-## `agp hits2emi`
+## `dart hits2emi`
 
 Converts MMseqs2 TSV to EMI for annotation/EM.
 
 ```bash
-agp hits2emi -i hits.tsv -o hits.emi [options]
+dart hits2emi -i hits.tsv -o hits.emi [options]
 ```
 
 Important options:
@@ -59,12 +59,12 @@ Important options:
 - `--memory 4G`
 - `--streaming`
 
-## `agp damage-annotate`
+## `dart damage-annotate`
 
 Post-mapping damage evidence and Bayesian scoring.
 
 ```bash
-agp damage-annotate --emi hits.emi [options]
+dart damage-annotate --emi hits.emi [options]
 ```
 
 Important options:
@@ -75,12 +75,12 @@ Important options:
 - `--preset {loose,strict}`
 - `--no-em` / `--em-iters` / `--em-min-prob`
 
-## `agp damage-profile`
+## `dart damage-profile`
 
 Terminal profile computation for mapped reads.
 
-## `agp validate`
+## `dart validate`
 
 Validation against aMGSIM-style ground truth.
 
-For exact/updated flags, always rely on `agp <command> --help` from your build.
+For exact/updated flags, always rely on `dart <command> --help` from your build.
