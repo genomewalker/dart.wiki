@@ -150,7 +150,7 @@ $$\theta^{\text{acc}} = \Pi_\Delta\!\left(\theta^0 + 2\alpha r + \alpha^2 v\righ
 
 7. **Monotonicity safeguard**: if $\mathcal{L}(\theta^{\text{stab}}) < \mathcal{L}_{\text{prev}} - \delta_{\text{obj}}$, the step is rejected and $\theta^1$ (the plain EM result) is used instead; $\alpha_{\max}$ is reset.
 
-Each SQUAREM outer step requires 3–4 E+M evaluations but advances the solution by $O(\alpha^2)$, reducing iterations from $O(50)$ to $O(5\text{–}15)$ in typical metagenomes.
+Each SQUAREM outer step requires 3–4 E+M evaluations but advances the solution by $O(\alpha^2)$, reducing iterations from $O(50)$ to $O(5\text{-}15)$ in typical metagenomes.
 
 Convergence is declared when the relative change in log-likelihood between outer steps falls below `--em-tol` (default $10^{-6}$). Reads with final $\gamma_{ij} < \epsilon$ (`--em-min-prob`, default $10^{-6}$) are pruned.
 
