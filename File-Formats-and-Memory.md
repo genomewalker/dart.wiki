@@ -175,7 +175,7 @@ All outputs share a common `--analysis-prefix <PATH>` prefix.
 
 ### reads.tsv
 
-One row per alignment. Columns:
+One row per alignment. Key columns:
 
 | Column | Description |
 |--------|-------------|

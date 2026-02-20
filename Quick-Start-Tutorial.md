@@ -67,11 +67,11 @@ Threads: 8
 Done. Total runtime: 6.1 s
 ```
 
-Pass 1 scanned all 50,000 reads to estimate the damage level. The 28.6% 5′ damage and 26.3% 3′ damage confirm a highly degraded sample — roughly 1 in 4 terminal cytosines was deaminated to uracil post-mortem.
+**What this means:**
 
-Pass 2 used that estimate to predict genes with a damage-aware frame selector. It produced 192,449 predicted proteins (≈3.8 per read). Short aDNA reads often span 2–3 ORF candidates in different frames; the scorer picks the most coding-consistent one.
-
-The `.agd` damage index records per-read damage probability and terminal codon context. It is required by `damage-annotate` downstream.
+- **Pass 1** scanned all 50,000 reads to estimate the damage level. The 28.6% 5′ damage and 26.3% 3′ damage confirm this is a highly degraded ancient sample - roughly 1 in 4 terminal cytosines was deaminated to uracil post-mortem.
+- **Pass 2** used that damage estimate to predict genes with a damage-aware frame selector. It produced **192,449 predicted proteins** (≈3.8 per read on average), reflecting the short read length: each read can produce multiple short ORF candidates, and the scorer selects the most coding-consistent frame.
+- The binary `.agd` damage index records per-read damage probability and terminal codon context - required by `damage-annotate` downstream.
 
 ---
 
@@ -90,21 +90,19 @@ mmseqs easy-search \
   --threads 8
 ```
 
-**Output:**
+**Output (key lines):**
 ```
 [=================================================================] 185.1K  ~10 s
 Time for merging to hits.tsv: 0h 0m 0s 267ms
 ```
 
-MMseqs2 searched 192,449 predicted proteins against 13,681 reference proteins and found 46,628 hits — roughly 22,400 reads with at least one reference match (~45% of reads).
+**What this means:**
 
-`--sub-mat VTML20.out` uses a shallow substitution matrix calibrated for ~20 PAM evolutionary distance. It gives higher bits per aligned position than BLOSUM62, which matters for short aDNA reads (~23 aa) where there are few positions to accumulate signal.
-
-`--min-seq-id 0.86` keeps true homologs while reducing spurious hits from short, damage-corrupted sequences. The downstream Bayesian scorer handles remaining false positives.
-
-`--cov-mode 2 -c 0.65` requires the query protein to be ≥65% covered, which accommodates the short read lengths typical of aDNA (~70-100 bp, ≈23 aa).
-
-The alignment strings (`qaln`, `taln`) are required by `hits2emi` to detect damage-consistent substitutions.
+- MMseqs2 searched 192,449 predicted proteins against 13,681 reference proteins and found **46,628 hits** - roughly 22,400 reads with at least one reference match (~45% of reads).
+- **`--sub-mat VTML20.out`** uses a shallow substitution matrix (calibrated for ~20 PAM evolutionary distance) that delivers higher bits per aligned position than the BLOSUM62 default. For short aDNA reads (~23 aa), this amplifies the alignment signal from the few available positions, improving sensitivity without sacrificing specificity.
+- **`--min-seq-id 0.86`** reflects that aDNA proteins are short and damage-corrupted - this threshold keeps true homologs while reducing spurious hits. The downstream Bayesian scorer removes remaining false positives.
+- **`--cov-mode 2 -c 0.65`** requires the query (predicted protein) to be ≥65% covered, accommodating the short read lengths typical of aDNA (~70-100 bp, ≈23 aa).
+- The alignment strings (`qaln`, `taln`) in the output are required by `hits2emi` to detect damage-consistent substitutions.
 
 ---
 
@@ -130,11 +128,11 @@ Total time: 298 ms
 Throughput: 155946 rows/sec
 ```
 
-`hits2emi` converts the flat TSV into a columnar EMI format that `damage-annotate` scans read-by-read without loading everything into RAM.
+**What this means:**
 
-The d_max=25.1% and lambda=0.424 come from the AGD index: ~25% of cytosines at the outermost terminal position are deaminated, with the signal decaying exponentially (half-life ≈ 1/0.424 ≈ 2.4 amino acids from the terminus).
-
-The 22,367 unique reads map to 13,681 reference proteins, so nearly every reference protein in this subset was hit by at least one read — expected, since this tutorial database was pre-filtered to match the synthetic reads.
+- `hits2emi` converts the flat TSV into a columnar EMI format that `damage-annotate` can scan efficiently without loading everything into RAM.
+- The **d_max=25.1%** and **lambda=0.424** read from the AGD index confirm the damage model: ~25% of cytosines at the very terminal position are deaminated, with the signal decaying exponentially (half-life ≈ 1/0.424 ≈ 2.4 amino acids from the terminus).
+- The 22,367 unique reads map to 13,681 reference proteins - meaning nearly every reference protein in this subset was matched by at least one read, consistent with the synthetic benchmark design.
 
 ---
 
@@ -180,19 +178,17 @@ Summary: assigned_reads=21819, mismatch_reads=8624, reads_with_damage_sites=5962
 Runtime: 186 ms
 ```
 
-EM reassignment resolved the 9,356 reads that map to multiple reference proteins. After 8 iterations, 8.1% of reads moved from the bitscore-best hit to a higher-probability target. The high EM margin (0.892) means most reassignments were unambiguous.
+**What this means:**
 
-5,962 of the 8,624 reads with alignment mismatches show substitutions consistent with C→T (5′) or G→A (3′) deamination. The 2,189 C→T vs 4,533 G→A breakdown is a classic double-stranded aDNA profile — G→A excess at 3′ ends is expected from symmetric deamination in ds-library preparation.
-
-The Bayesian scorer fuses three signals: `p_read` from the AGD index (terminal damage probability from Pass 1), `logBF_sites` from alignment mismatches, and `logBF_identity` from sequence identity. Reads with no alignment mismatches still get a score from `p_read` alone.
-
-`--auto-calibrate-spurious` set the positional score threshold (0.786) from the empirical distribution of 397 well-covered genes. Proteins below this are filtered as likely spurious hits (conserved domain matches rather than full genes).
-
-591 proteins pass all filters and appear in `gene_summary.tsv` with per-protein damage statistics, coverage metrics, and ancient/modern read counts.
+- **EM reassignment** resolves the 9,356 reads that map to multiple reference proteins. After 8 iterations, 8.1% of reads were reassigned from the bitscore-best hit to a higher-probability target when accounting for damage and reference coverage. The high EM margin (0.892) means most reassignments were unambiguous.
+- **Damage-consistent sites:** 5,962 of the 8,624 reads with alignment mismatches show substitutions consistent with C→T (5′) or G→A (3′) deamination. With 6,722 total sites (2,189 C→T, 4,533 G→A) this is a classic double-stranded aDNA profile - the 3′ G→A excess over 5′ C→T reflects the symmetric deamination expected from double-stranded libraries.
+- **Bayesian scorer** combines three evidence streams per read: (1) `p_read` from the AGD index (terminal damage probability from Pass 1), (2) `logBF_sites` from the alignment mismatches, and (3) `logBF_identity` from sequence identity relative to the reference. Reads with no alignment mismatches still get a damage score from `p_read` alone.
+- **Auto-calibration** (`--auto-calibrate-spurious`) sets the minimum positional score threshold (0.786) from the empirical distribution of 397 well-covered genes. Proteins below this threshold are filtered out of the gene summary as likely spurious hits.
+- **Gene summary:** 591 proteins pass all filters and are reported in `gene_summary.tsv` with per-protein damage statistics, coverage metrics, and ancient/modern read counts.
 
 ---
 
-## Output files
+## Key output files
 
 | File | Description |
 |------|-------------|
@@ -208,7 +204,7 @@ The Bayesian scorer fuses three signals: `p_read` from the AGD index (terminal d
 
 ## Interpreting `annotated.tsv`
 
-Columns:
+Key columns:
 
 | Column | Meaning |
 |--------|---------|

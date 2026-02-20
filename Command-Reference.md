@@ -105,7 +105,6 @@ dart damage-annotate --emi hits.emi [options]
 | `--library-type TYPE` | `auto` | Library type: `ss`, `ds`, or `auto` |
 | `--threshold FLOAT` | `0.7` | Posterior classification threshold; adds `is_damaged` column |
 | `--no-identity` | — | Disable identity evidence (enabled by default) |
-| `--refine-damage` | off | Re-estimate d_max via gamma-weighted MLE after EM converges (anchors d_max to EM-identified ancient reads) |
 
 ### Bayesian scoring
 
@@ -114,18 +113,6 @@ dart damage-annotate --emi hits.emi [options]
 | `--prior-ancient FLOAT` | `0.10` | Prior P(ancient) |
 | `--auto-prior-ancient` | off | Auto-calibrate prior from mean p_read distribution (requires `--damage-index`) |
 | `--min-damage-sites INT` | auto | Min susceptible AA positions to use site evidence (default: max(1, median_qlen/10)) |
-
-### Decision-layer thresholds
-
-These flags expose the scoring constants as tunable parameters. Defaults match the published benchmark values; adjust only if you have domain-specific reasons.
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--ancient-threshold FLOAT` | `0.60` | Posterior cutoff for `damage_class = ancient`; reads above this are classified as ancient-confident |
-| `--modern-threshold FLOAT` | `0.25` | Posterior cutoff for `damage_class = modern`; reads below this are classified as modern |
-| `--terminal-threshold FLOAT` | `0.50` | Minimum $p_\text{read}$ for a read to contribute terminal Bayes factor evidence |
-| `--site-cap FLOAT` | `3.0` | Maximum $\|\log BF_\text{sites}\|$ per protein (caps extreme site evidence) |
-| `--w0 FLOAT` | `0.30` | Absence-evidence tempering weight for $\log BF_\text{sites}^{-}$ (0 = disable absence term) |
 
 ### Gene summary filters
 
@@ -176,9 +163,6 @@ Presets are applied immediately; individual flags placed **after** `--preset` ov
 | `--coverage-em-iters INT` | `5` | Max outer EM iterations |
 | `--coverage-em-tau FLOAT` | `0.13` | KL penalty temperature |
 | `--coverage-em-bins INT` | `6` | Coverage bins per protein |
-| `--depth-gate-lo FLOAT` | `8.0` | Effective read count below which no coverage penalty is applied |
-| `--depth-gate-hi FLOAT` | `20.0` | Effective read count above which full penalty is applied (linear gate between lo and hi) |
-| `--w-min FLOAT` | `0.20` | Minimum coverage weight floor (proteins at or below this floor are fully penalised) |
 
 ### Functional profiling
 
