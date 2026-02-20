@@ -6,7 +6,11 @@ Post-mortem deamination hydrolytically removes the amine group from cytosine, co
 
 $$\delta(p) = d_{\max} \cdot e^{-\lambda p}$$
 
-$d_{\max}$ is the substitution rate at the outermost position, reflecting both the age of the sample and preservation conditions. $\lambda$ is the decay constant (typically 0.2–0.5 nats/position), controlling how deep into the read the damage signal extends. The characteristic half-life is $t_{1/2} = \ln(2) / \lambda$, roughly 1.4 to 3.5 positions. DART estimates both parameters from the data in Pass 1, fitting the observed T/(T+C) profile to this model via maximum likelihood.
+$d_{\max}$ is the substitution rate at the outermost position, reflecting both the age of the sample and preservation conditions. $\lambda$ is the decay constant (typically 0.2–0.5 nats/position), controlling how deep into the read the damage signal extends. The characteristic half-life is $t_{1/2} = \ln(2) / \lambda$, roughly 1.4 to 3.5 positions. DART estimates both parameters from the data in Pass 1, fitting the observed T/(T+C) profile to this model via maximum likelihood. The optional `--refine-damage` flag reruns d_max estimation after EM converges, using a gamma-weighted MLE that weights each read by its EM-posterior ancient responsibility $\gamma^a_r$:
+
+$$\hat{d}_{\max} = \frac{\displaystyle\sum_r \gamma^a_r \cdot k_r}{\displaystyle\sum_r \gamma^a_r \cdot \sum_{p \in r} e^{-\lambda d_p}}$$
+
+where $k_r$ is the count of damage-consistent amino-acid substitutions observed in read $r$, and $\sum_{p \in r} e^{-\lambda d_p}$ sums the positional exponential weights over all susceptible AA positions in read $r$ at distance $d_p$ from the read terminus. This is the exact MLE under the per-position Bernoulli model $P(\text{hit at } p \mid \text{ancient}) = d_{\max} e^{-\lambda d_p}$. Reads with zero mismatches still contribute to the denominator, preventing upward bias. This produces a damage estimate anchored to reads the EM identifies as ancient, reducing bias from modern contamination.
 
 Single-stranded library preparation (e.g. uracil-tolerant protocols, without UDG treatment) typically shows the full 5′ C→T gradient independently on both strands. Double-stranded protocols show a mirror-image pattern: 5′ C→T and 3′ G→A, though the exact profile depends on UDG treatment and ligation chemistry.
 
@@ -34,7 +38,7 @@ Channel B exploits the fact that only three sense codons contain a C that, when 
 
 $$r_B(p) = \frac{\text{stops}_p}{\text{stops}_p + \text{preimage}_p}$$
 
-where $\text{stops}_p$ counts in-frame stop codons observed at codon position $p$ from the terminus and $\text{preimage}_p$ counts the surviving CAA/CAG/CGA codons at that position. If C→T damage is present, $r_B$ will be elevated at terminal positions relative to interior positions (a positive $\Delta \text{LLR}_B$). Crucially, Channel B is not elevated by genomic T-richness: a high-T genome has fewer C residues in CAA/CAG/CGA, but this equally depletes both numerator and denominator, leaving $r_B$ unchanged. It can, however, be affected by very low coverage of convertible codons, alternative genetic codes, or terminal sequencing artifacts, so Channel B reports a confidence flag (`channel_b_valid`) alongside the LLR.
+where $\text{stops}_p$ counts in-frame stop codons observed at codon position $p$ from the terminus and $\text{preimage}_p$ counts the surviving CAA/CAG/CGA codons at that position. If C→T damage is present, $r_B$ will be elevated at terminal positions relative to interior positions (a positive $\Delta \text{LLR}_B$). Channel B is not elevated by genomic T-richness: a high-T genome has fewer C residues in CAA/CAG/CGA, but this equally depletes both numerator and denominator, leaving $r_B$ unchanged. It can, however, be affected by very low coverage of convertible codons, alternative genetic codes, or terminal sequencing artifacts, so Channel B reports a confidence flag (`channel_b_valid`) alongside the LLR.
 
 **Joint decision**
 
@@ -64,15 +68,26 @@ After alignment, each detected protein accumulates evidence from all its coverin
 
 $$\text{logit}(P_{\text{posterior}}) = \text{logit}(\pi) + \log BF_{\text{terminal}} + \log BF_{\text{sites}} + \log BF_{\text{identity}}$$
 
-**Terminal evidence ($BF_{\text{terminal}}$):** Derived from $p_{\text{read}}$ for all reads covering the protein. The Bayes factor converts the terminal nucleotide signal into a likelihood ratio relative to the sample-level prior:
+**Terminal evidence ($BF_{\text{terminal}}$):** Derived from $p_{\text{read}}$ for all reads covering the protein. The Bayes factor converts the terminal nucleotide signal into a likelihood ratio relative to the sample-level prior, attenuated by a continuous sample-level detectability score $\delta \in [0,1]$:
 
-$$\log BF_{\text{terminal}} = \text{logit}(p_{\text{read}}) - \text{logit}(\pi_0)$$
+$$\log BF_{\text{terminal}} = \delta \cdot \bigl(\text{logit}(p_{\text{read}}) - \text{logit}(\pi_0)\bigr)$$
 
-**Site evidence ($BF_{\text{sites}}$):** Counts damage-consistent amino acid substitutions in the alignment (those caused by C→T: R→W, H→Y, Q→\*, S→L; and by G→A: E→K, D→N) and compares their rate to a background mismatch rate $q_0$:
+$\delta$ (`damage_detectability`) is derived from the AGD damage index header: $\delta = 1$ when Channel B validates real damage, $\delta = 0$ when damage is flagged as a compositional artifact or Channel B is invalid, and intermediate values reflect partial confidence. This replaces the previous binary gate with proportional attenuation — samples near the detectability boundary receive downweighted rather than zeroed terminal evidence. In the per-read and per-protein output columns, the flag `informative` (or `damage_informative`) corresponds to $\delta > 0$.
 
-$$\log BF_{\text{sites}} = k \cdot \log\frac{0.5 \cdot 0.30 \cdot d_{\max} + q_0}{q_0}$$
+**Site evidence ($BF_{\text{sites}}$):** Counts damage-consistent amino acid substitutions in the alignment (those caused by C→T: R→W, H→Y, Q→\*, S→L; and by G→A: E→K, D→N) and compares their rate to a modern baseline:
 
-where $k$ is the count of damage-consistent mismatches, $q_0 = 0.005$ is the baseline rate of such substitutions in modern proteins, and the factor 0.30 converts the nucleotide-level $d_{\max}$ to the amino acid level (only ~30% of C→T events in a codon are non-synonymous). This term is particularly valuable for GC-rich organisms where Channel A alone is weak.
+$$q_A = 0.30 \cdot d_{\max} \cdot w + q_{\text{modern}}, \qquad
+w = \frac{1}{m}\sum_{u=1}^{m}\exp(-\lambda\,d_u)$$
+
+$$\log BF_{\text{sites}}^{+} = k \cdot \log\frac{q_A}{q_{\text{modern}}}$$
+
+where $k$ is the count of damage-consistent substitutions, $m$ is the number of susceptible opportunities, and $d_u$ is the read-end distance for opportunity $u$. The factor 0.30 converts nucleotide-level damage to an amino-acid-scale expected substitution rate. Unlike a fixed baseline, $q_{\text{modern}}$ is estimated empirically from low-$p_{\text{read}}$ reads using a Beta-Binomial posterior (default prior mean 0.005, then clamped to a safe range).
+
+When Channel B validates sample-level damage, a tempered absence term is also applied:
+
+$$\log BF_{\text{sites}}^{-} = w_0 (m-k)\log\frac{1-q_A}{1-q_{\text{modern}}}$$
+
+and the final site contribution is $\log BF_{\text{sites}} = \text{clip}(\log BF_{\text{sites}}^{+} + \log BF_{\text{sites}}^{-}, [-\text{site\_cap}, +\text{site\_cap}])$.
 
 **Identity evidence ($BF_{\text{identity}}$):** In the KapK benchmark, ancient proteins aligned at higher identity to reference databases than spurious matches (mean 93.3% vs 90.5%), likely because genuine ancient reads come from organisms closely related to sequenced reference genomes. The Bayes factor is:
 
@@ -150,7 +165,7 @@ $$\theta^{\text{acc}} = \Pi_\Delta\!\left(\theta^0 + 2\alpha r + \alpha^2 v\righ
 
 6. **Stabilisation step** (always applied): $\theta^{\text{stab}} = M(E(\theta^{\text{acc}}))$. This one extra EM step restores monotonicity and is the canonical form of SQUAREM for EM on the probability simplex.
 
-7. **Monotonicity safeguard**: if the condition below holds, the step is rejected and $\theta^1$ (the plain EM result) is used instead; $\alpha_{\max}$ is reset.
+7. **Monotonicity safeguard**: if the condition below holds, the accelerated step is rejected and the algorithm falls back to $\theta^2$ (the two-step EM point). If rejection occurred at the upper step bound, $\alpha_{\max}$ is shrunk adaptively toward its base value.
 
 $$\mathcal{L}(\theta^{\text{stab}}) < \mathcal{L}_{\text{prev}} - \delta_{\text{obj}}$$
 
@@ -256,4 +271,3 @@ Two optional filters (`--min-positional-score` and `--min-terminal-ratio`) rejec
 | viral | RefSeq | 0.7 M | Viruses |
 
 ---
-
