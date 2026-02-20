@@ -22,7 +22,7 @@ $$r_A(p) = \frac{T_p}{T_p + C_p}$$
 
 Under the damage model, the expected value is:
 
-$$\mathbb{E}[r_A(p)] = b_T + (1 - b_T) \cdot d_{\max} \cdot e^{-\lambda p}$$
+$$\mathrm{E}[r_A(p)] = b_T + (1 - b_T) \cdot d_{\max} \cdot e^{-\lambda p}$$
 
 where $b_T$ is the organism's genomic T/(T+C) baseline measured from read interiors. Channel A fires when the terminal profile is significantly elevated above $b_T$ with exponential shape (measured by a log-likelihood ratio test, $\Delta \text{LLR}_A$).
 
@@ -111,6 +111,7 @@ The observed log-likelihood $\mathcal{L} = \sum_i \log \sum_{j \in \mathcal{R}_i
 When `--use-damage` is active, each alignment is treated as a mixture of ancient ($a$) and modern ($m$) hypotheses. The per-read damage probability $p_i$ from Pass 1 and per-alignment log-likelihoods $\ell^a_{ij}$, $\ell^m_{ij}$ from the damage index enter the E-step:
 
 $$\log s^a_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij} + \log p_i + \ell^a_{ij}$$
+
 $$\log s^m_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij} + \log(1 - p_i) + \ell^m_{ij}$$
 
 The logsumexp denominator runs over all references and both components simultaneously:
@@ -162,20 +163,25 @@ Plain EM can inflate abundances for proteins that attract reads from unrelated o
 Each protein $j$ accumulates gamma-weighted read counts into $B$ positional bins $\{x_b\}$ (observed) and expected uniform counts $\{q_b\}$ (proportional to the fraction of the protein covered by each alignment).
 
 Effective read count (inverse-Simpson):
+
 $$n_{\text{eff},j} = \frac{\left(\sum_i \gamma_{ij}\right)^2}{\sum_i \gamma_{ij}^2}$$
 
 KL divergence from uniformity (Jeffreys-smoothed):
+
 $$D_j = \sum_{b=1}^{B} \hat{p}_b \log \frac{\hat{p}_b}{\hat{q}_b}, \qquad \hat{p}_b = \frac{x_b + \tfrac{1}{2B}}{\sum x_b + \tfrac{1}{2}}$$
 
 Coverage deviance:
+
 $$G_j = 2\, n_{\text{eff},j}\, D_j \;\sim\; \chi^2(B-1) \text{ under } H_0$$
 
 **Coverage weight** (null-corrected Gaussian penalty):
+
 $$w_j = \exp\!\left(-\frac{\tau \cdot g(n_{\text{eff},j}) \cdot \max(0,\; G_j - (B-1))}{2}\right)$$
 
 where $g(n)$ is a linear gate from 0 to 1 over $[n_{\text{lo}}, n_{\text{hi}}]$ — proteins with fewer than $n_{\text{lo}}$ effective reads receive no penalty because the coverage signal is too noisy. Excess deviance above the $\chi^2$ null mean $(B-1)$ drives the penalty; proteins with genuinely uniform coverage (small $G_j$) get $w_j \approx 1$.
 
 **Blended weight update** (geometric interpolation, outer step $t \to t+1$):
+
 $$\log \tilde{\phi}_j^{(t+1)} = (1 - \eta)\,\log \phi_j^{(t)} + \eta\,\log(n_j \cdot w_j + \epsilon)$$
 
 then renormalised. $\eta$ (`--coverage-eta`, default 0.5) controls the blend speed; $\eta = 1$ applies full coverage reweighting immediately.
