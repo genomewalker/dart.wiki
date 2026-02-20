@@ -84,21 +84,103 @@ Additive fusion in log-odds space assumes the three Bayes factors are conditiona
 
 ### EM multi-mapping resolution
 
-In complex metagenomes, short reads often align equally well to multiple reference proteins. DART uses Expectation-Maximisation (EM) [Dempster et al. 1977] to redistribute ambiguous reads based on reference abundance.
+In complex metagenomes, short reads often align equally well to multiple reference proteins. DART uses Expectation-Maximisation (EM) [Dempster et al. 1977] to redistribute ambiguous reads based on reference abundance. Two variants are implemented: a plain EM and a damage-aware EM that jointly resolves multi-mapping and ancient/modern read classification.
 
-**E-step:** Compute soft assignments (responsibilities) for each read $i$ to reference $j$:
+#### Likelihood model
 
-$$\gamma_{ij} = \frac{\phi_j \cdot L(i,j)}{\sum_{k \in \mathcal{R}_i} \phi_k \cdot L(i,k)}$$
+For read $i$ aligned to reference $j$, the unnormalised log-weight is:
 
-The likelihood $L(i,j) = \exp(\beta \cdot S_{ij})$ is an exponential weighting of the alignment bit score $S_{ij}$ by inverse-temperature $\beta$ (default 1.0); larger $\beta$ sharpens assignment towards the best hit, smaller $\beta$ spreads weight more uniformly. The set $\mathcal{R}_i$ contains all references that read $i$ aligns to within the score window.
+$$\log \tilde{s}_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij}$$
 
-**M-step:** Update reference abundances with a Dirichlet prior $\alpha_0$ for regularisation:
+where $\phi_j$ is the current reference abundance, $L_j$ is the protein length, $\beta$ is the inverse-temperature (default 1.0, `--lambda-b`), and $S_{ij}$ is the bit score. The length term $-\frac{1}{2}\log L_j$ corrects for the fact that longer proteins attract more fragment alignments by chance under Poisson fragmentation; it can be disabled with `--no-normalize-length`.
 
-$$\phi_j = \frac{\alpha_0 + \sum_i \gamma_{ij}}{J \cdot \alpha_0 + N}$$
+**E-step:** Responsibilities are computed via logsumexp for numerical stability. Let $\mathcal{R}_i$ be the set of references read $i$ aligns to:
 
-where $J$ is the number of references and $N$ the total read count. The prior prevents zero-count collapse and smooths abundance estimates for low-coverage references.
+$$\gamma_{ij} = \frac{\exp(\log \tilde{s}_{ij})}{\sum_{k \in \mathcal{R}_i} \exp(\log \tilde{s}_{ik})}$$
 
-Convergence is assessed by the relative change in log-likelihood between iterations; SQUAREM acceleration [Varadhan & Roland 2008] is applied to speed convergence. In practice, 5–15 iterations suffice. Reads with final responsibility $\gamma_{ij} < \epsilon$ (default $\epsilon = 10^{-6}$, `--em-min-prob`) are pruned, reducing memory and noise in downstream damage annotation.
+**MAP M-step:** Reference abundances are updated under a symmetric Dirichlet$(\alpha_0)$ prior. The MAP estimate is:
+
+$$\phi_j \;\propto\; \max\!\left(\phi_{\min},\; (\alpha_0 - 1) + \sum_i \gamma_{ij}\right)$$
+
+then renormalised to sum to 1. For $\alpha_0 = 1$ this is MLE; for $\alpha_0 > 1$ it shrinks toward uniform (`--alpha-prior`, default 1.001).
+
+The observed log-likelihood $\mathcal{L} = \sum_i \log \sum_{j \in \mathcal{R}_i} \exp(\log \tilde{s}_{ij})$ is tracked for convergence and SQUAREM safeguarding.
+
+#### Damage-aware E-step
+
+When `--use-damage` is active, each alignment is treated as a mixture of ancient ($a$) and modern ($m$) hypotheses. The per-read damage probability $p_i$ from Pass 1 and per-alignment log-likelihoods $\ell^a_{ij}$, $\ell^m_{ij}$ from the damage index enter the E-step:
+
+$$\log s^a_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij} + \log p_i + \ell^a_{ij}$$
+$$\log s^m_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij} + \log(1 - p_i) + \ell^m_{ij}$$
+
+The logsumexp denominator runs over all references and both components simultaneously:
+
+$$Z_i = \log \sum_{k \in \mathcal{R}_i} \Bigl[\exp(s^a_{ik}) + \exp(s^m_{ik})\Bigr]$$
+
+Responsibilities split into total and ancient fractions:
+
+$$\gamma_{ij} = \gamma^a_{ij} + \gamma^m_{ij}, \qquad \gamma^a_{ij} = \exp(s^a_{ij} - Z_i)$$
+
+The ancient fraction $\gamma^a_{ij}$ feeds into damage annotation downstream. The M-step uses the total $\gamma_{ij}$ unchanged.
+
+#### SQUAREM acceleration
+
+Standard EM converges at a linear rate governed by the fraction of missing information. SQUAREM [Varadhan & Roland 2008] converts two EM steps into a quadratically extrapolated update without additional likelihood evaluations.
+
+**Algorithm** (one SQUAREM iteration starting from $\theta^0 = \phi^{(t)}$):
+
+1. Two standard EM steps: $\theta^1 = M(E(\theta^0))$, $\theta^2 = M(E(\theta^1))$
+2. Residuals: $r = \theta^1 - \theta^0$, $\quad v = (\theta^2 - \theta^1) - r$
+3. Squared norms: $\|r\|^2 = \sum_j r_j^2$, $\;\|v\|^2 = \sum_j v_j^2$, $\;r \cdot v = \sum_j r_j v_j$
+4. Step length (method 3 default, `--squarem-method`):
+
+$$\alpha = \sqrt{\|r\|^2 / \|v\|^2}$$
+
+   (Methods 1 and 2 use $\alpha = -(r \cdot v)/\|v\|^2$ and $\alpha = -\|r\|^2/(r \cdot v)$ respectively.)
+   Clamp: $\alpha \leftarrow \text{clamp}(\alpha, \alpha_{\min}, \alpha_{\max})$, with $\alpha_{\max}$ growing geometrically each successful step.
+
+5. Extrapolate and project to simplex:
+
+$$\theta^{\text{acc}} = \Pi_\Delta\!\left(\theta^0 + 2\alpha r + \alpha^2 v\right)$$
+
+   (negative entries clamped to $\phi_{\min}$ before renormalising).
+
+6. **Stabilisation step** (always applied): $\theta^{\text{stab}} = M(E(\theta^{\text{acc}}))$. This one extra EM step restores monotonicity and is the canonical form of SQUAREM for EM on the probability simplex.
+
+7. **Monotonicity safeguard**: if $\mathcal{L}(\theta^{\text{stab}}) < \mathcal{L}_{\text{prev}} - \delta_{\text{obj}}$, the step is rejected and $\theta^1$ (the plain EM result) is used instead; $\alpha_{\max}$ is reset.
+
+Each SQUAREM outer step requires 3–4 E+M evaluations but advances the solution by $O(\alpha^2)$, reducing iterations from $O(50)$ to $O(5\text{–}15)$ in typical metagenomes. SQUAREM is active after a configurable warmup (`--squarem-warmup-iters`, default 0).
+
+Convergence is declared when the relative change in log-likelihood between outer steps falls below `--em-tol` (default $10^{-6}$). Reads with final $\gamma_{ij} < \epsilon$ (`--em-min-prob`, default $10^{-6}$) are pruned.
+
+#### Coverage-aware EM
+
+Plain EM can inflate abundances for proteins that attract reads from unrelated organisms (homologous decoys) because such reads align sporadically across the protein rather than with the positionally coherent pattern expected from random fragmentation of a real gene. The coverage-aware EM (`--coverage-em`) adds an outer loop that penalises non-uniform positional coverage.
+
+**Coverage statistics** (accumulated after each inner EM):
+
+Each protein $j$ accumulates gamma-weighted read counts into $B$ positional bins $\{x_b\}$ (observed) and expected uniform counts $\{q_b\}$ (proportional to the fraction of the protein covered by each alignment).
+
+Effective read count (inverse-Simpson):
+$$n_{\text{eff},j} = \frac{\left(\sum_i \gamma_{ij}\right)^2}{\sum_i \gamma_{ij}^2}$$
+
+KL divergence from uniformity (Jeffreys-smoothed):
+$$D_j = \sum_{b=1}^{B} \hat{p}_b \log \frac{\hat{p}_b}{\hat{q}_b}, \qquad \hat{p}_b = \frac{x_b + \tfrac{1}{2B}}{\sum x_b + \tfrac{1}{2}}$$
+
+Coverage deviance:
+$$G_j = 2\, n_{\text{eff},j}\, D_j \;\sim\; \chi^2(B-1) \text{ under } H_0$$
+
+**Coverage weight** (null-corrected Gaussian penalty):
+$$w_j = \exp\!\left(-\frac{\tau \cdot g(n_{\text{eff},j}) \cdot \max(0,\; G_j - (B-1))}{2}\right)$$
+
+where $g(n)$ is a linear gate from 0 to 1 over $[n_{\text{lo}}, n_{\text{hi}}]$ — proteins with fewer than $n_{\text{lo}}$ effective reads receive no penalty because the coverage signal is too noisy. Excess deviance above the $\chi^2$ null mean $(B-1)$ drives the penalty; proteins with genuinely uniform coverage (small $G_j$) get $w_j \approx 1$.
+
+**Blended weight update** (geometric interpolation, outer step $t \to t+1$):
+$$\log \tilde{\phi}_j^{(t+1)} = (1 - \eta)\,\log \phi_j^{(t)} + \eta\,\log(n_j \cdot w_j + \epsilon)$$
+
+then renormalised. $\eta$ (`--coverage-eta`, default 0.5) controls the blend speed; $\eta = 1$ applies full coverage reweighting immediately.
+
+Outer convergence: $\max_j \left|\tilde{\phi}_j^{(t+1)} - \tilde{\phi}_j^{(t)}\right| / \tilde{\phi}_j^{(t)} < \delta_{\text{outer}}$. After convergence, one final inner EM is run at the coverage-adjusted weights so the returned state is self-consistent.
 
 ### Frame scoring
 
@@ -117,155 +199,7 @@ The stop codon penalty is multiplicative (not additive) to prevent a single down
 
 ### Coverage quality filters
 
-Two optional filters (`--min-positional-score` and `--min-terminal-ratio`) reject proteins whose read coverage pattern is inconsistent with random fragmentation of a real gene. Both default to 0 (off).
-
-**Auto-calibration (`--auto-calibrate-spurious`)**
-
-Instead of setting thresholds manually, `--auto-calibrate-spurious` derives them empirically from the data itself:
-
-1. Collect all well-supported proteins (≥10 reads, ≥3 distinct alignment start positions).
-2. Compute the positional score and normalised terminal ratio for each.
-3. Set the threshold for each filter to the **5th percentile** of the observed distribution.
-4. Apply a floor of **0.20** to the terminal ratio threshold (in normalised units, where 1.0 = expected for a real gene). This prevents the threshold from collapsing to near zero in samples where even spurious hits happen to have moderate terminal coverage.
-
-Because the calibration uses proteins from the same sample, it automatically adapts to sample-specific properties — fragment length distribution, sequencing depth, and database composition — without requiring any manual tuning.
-
-**Should you use `--auto-calibrate-spurious` with ancient DNA?**
-
-`--auto-calibrate-spurious` calibrates **both** `--min-positional-score` and `--min-terminal-ratio` from the same 5th-percentile calculation.
-
-The positional score calibration is **safe and recommended** for aDNA. It measures read start diversity, which is not affected by damage or differential preservation.
-
-The terminal ratio calibration requires more care — the derived threshold may be too aggressive for highly degraded or AT-rich samples. See below.
-
-**Positional score (`--min-positional-score`)**
-
-When many reads align to a short conserved sequence motif rather than a full gene, they all pile up at the same position on the reference protein. The positional score detects this by measuring how spread out read start positions are:
-
-$$s_{\mathrm{pos}} = \sqrt{d_{\mathrm{uniq}} \cdot w_{\mathrm{span}}}$$
-
-$$d_{\mathrm{uniq}} = \frac{|\mathcal{S}|}{\min(n,\; L)} \qquad w_{\mathrm{span}} = \frac{p_{\max} - p_{\min} + 1}{L}$$
-
-$|\mathcal{S}|$ is the number of distinct alignment start positions, $n$ is the read count, $L$ is the reference protein length in amino acids, and $p_{\max}, p_{\min}$ are the outermost and innermost observed start positions. $d_{\mathrm{uniq}}$ measures how many distinct start positions are used relative to the maximum possible. $w_{\mathrm{span}}$ measures how far apart the outermost starts are relative to the protein length. The geometric mean requires both to be simultaneously high.
-
-```
-              reference protein (100 aa)
-              |------------------------------------------|
-
-Spurious      ^^^^^^^^^^^
-(motif hit)   reads pile up near one position
-              w_span = 0.12,  d_uniq = 0.55
-              s_pos = sqrt(0.12 * 0.55) = 0.26   FAIL
-
-Authentic     ^   ^  ^    ^   ^    ^   ^   ^  ^    ^
-(real gene)   reads start at many positions across protein
-              w_span = 0.88,  d_uniq = 1.00
-              s_pos = sqrt(0.88 * 1.00) = 0.94   PASS
-```
-
-**Terminal ratio (`--min-terminal-ratio`)**
-
-A conserved internal domain attracts reads that align only to the middle of a reference, leaving the terminal regions uncovered. The terminal ratio compares mean coverage depth in the outermost 10% of the protein at each end against the interior:
-
-$$\rho = \frac{\bar{c}_{\mathrm{term}}}{\bar{c}_{\mathrm{mid}}}$$
-
-where the terminal zone width is $e = \mathrm{clamp}(\lfloor L/10 \rfloor,\; 1,\; \lfloor L/2 \rfloor)$ residues at each end. Rather than averaging both terminal zones, the formula uses the **minimum** of the left and right terminal means:
-
-$$\rho = \frac{\min(\bar{c}_{\mathrm{left}},\; \bar{c}_{\mathrm{right}})}{\bar{c}_{\mathrm{mid}}}$$
-
-This catches one-sided domain hits: if reads cover only the N-terminal half, $\bar{c}_{\mathrm{right}} \approx 0$ so $\rho \approx 0$ regardless of how well the left terminus is covered. For authentic full-length genes, $\bar{c}_{\mathrm{left}} \approx \bar{c}_{\mathrm{right}}$ so $\min \approx \text{average}$ and the behaviour is unchanged.
-
-The raw ratio is **normalised** by the theoretically expected ratio for a real gene given the observed mean read alignment length $R$. Without this, short reads (15–50 aa) systematically under-cover terminal positions — a read can only reach position $p$ if it starts within $p$ residues of the terminus — making the raw ratio $0.5$–$0.7$ even for authentic genes. The normalisation is derived assuming symmetric coverage (left $\approx$ right), which holds for authentic genes and for the expected model by symmetry. After normalisation, $\rho \approx 1.0$ for real genes regardless of protein length or read length, and $\rho \ll 1$ for any hit (interior or one-sided domain) that leaves one or both ends uncovered.
-
-```
-     reference protein (100 aa)
-     |<- edge ->|<-------------- middle -------------->|<- edge ->|
-
-Case 1 — interior domain hit (reads avoid both ends):
-
-  depth
-   12 .                    ###                         .
-   10 .                 ########                       .
-    8 .               ############                     .
-    6 .             ##################                 .
-    4 .           ########################             .
-    2 .  #       ############################   #      .
-    0 +--+------+----------------------------+--+------+
-       left ~ 0   right ~ 0    c_mid ~ 8    rho_norm ~ 0.06   FAIL ✓
-
-  min(0, 0) = 0 → term_mean = 0. Correctly rejected.
-
-Case 2 — N-terminal domain hit (reads only at left end):
-
-  depth
-   12 .######                                          .
-   10 .##########                                      .
-    8 .##############    #                             .
-    6 .################## ##                           .
-    4 .####################### ###                     .
-    2 .########################### ####   #            .
-    0 +--+------+----------------------------+--+------+
-       left ~ 8   right ~ 0    c_mid ~ 1    rho_norm ~ 0.0   FAIL ✓
-
-  min(8, 0) = 0 → term_mean = 0. Correctly rejected.
-
-Case 3 — C-terminal domain hit (reads only at right end):
-
-  depth
-   12 .                                          ######.
-   10 .                                      ##########.
-    8 .                             #    ##############.
-    6 .                           ####  ################.
-    4 .                      ### ########################.
-    2 .            #   ####  #############################.
-    0 +--+------+----------------------------+--+------+
-       left ~ 0   right ~ 8    c_mid ~ 1    rho_norm ~ 0.0   FAIL ✓
-
-  min(0, 8) = 0 → term_mean = 0. Correctly rejected.
-
-Case 4 — authentic gene (reads cover uniformly):
-
-  depth
-   12 .  #      #   #      ##    #       ##   #        .
-   10 . ###  ## ###  ##  #####  ###  ##  ###  ##        .
-    8 .###########################################      .
-    6 .###########################################      .
-    4 .###########################################      .
-    0 +-------------------------------------------+----+
-       left ~ 7   right ~ 7    c_mid ~ 9    rho_norm ~ 0.78   PASS ✓
-
-  min(7, 7) ≈ average. Symmetric coverage → ratio unaffected by min.
-```
-
-**Key insight:** using `min(left_mean, right_mean)` the terminal ratio now catches all three spurious patterns — interior domain hits (Case 1), N-terminal domain hits (Case 2), and C-terminal domain hits (Case 3). For authentic full-length genes (Case 4), coverage is symmetric so min ≈ average and the normalised ratio remains ~1.
-
-The two filters are still complementary for mixed patterns: the positional score additionally catches reads piled at any single location on the protein (e.g. a short conserved motif), while the terminal ratio catches any hit that leaves at least one end uncovered.
-
-| Filter | Detects | Spurious pattern | aDNA robustness |
-|--------|---------|------------------|-----------------|
-| `--min-positional-score` | Reads clustered at one spot | Short conserved motif hit | **High** — measures read start diversity, not depth |
-| `--min-terminal-ratio` | Reads avoiding both ends | Interior conserved domain | **Moderate** — depth-based; vulnerable to differential preservation |
-
-**`--min-terminal-ratio` and ancient DNA**
-
-The terminal ratio normalisation corrects for read-length geometry (the fact that short reads cannot reach the very ends of long proteins) but it cannot correct for **differential preservation**, which is the main confound in aDNA data:
-
-- AT-rich genomic regions degrade faster than GC-rich regions, so terminal codons in AT-rich areas of a real gene may simply have fewer reads covering them — not because the gene is a spurious hit, but because that region of the genome survived poorly.
-- Fragment length distributions in aDNA are skewed toward very short reads (30–60 bp). More reads than expected fall entirely within the interior of the alignment, leaving the normalised terminal ratio depressed even for real full-length genes.
-- Adapter ligation and end-repair artefacts create systematic biases at read termini that affect which positions reads can start at.
-
-The consequence is that the **calibrated terminal ratio threshold from `--auto-calibrate-spurious` can still reject real ancient genes** in highly degraded or AT-rich samples. The auto-derived threshold reflects the best available estimate from the data, but if preservation is non-uniform, the 5th percentile of well-supported proteins may already be biased low.
-
-**Practical recommendations for aDNA:**
-
-| Scenario | Recommendation |
-|----------|---------------|
-| General aDNA (moderate degradation) | `--auto-calibrate-spurious` — safe, the calibrated threshold adapts to your sample |
-| Highly degraded (d_max > 30%) | Use `--auto-calibrate-spurious` for positional score only; set `--min-terminal-ratio 0` explicitly to disable it |
-| AT-rich community (e.g. many Firmicutes) | Same as above — AT-rich genomes degrade asymmetrically; terminal ratio is unreliable |
-| Modern DNA or low damage | Both filters are reliable; `--auto-calibrate-spurious` or `--preset strict` work well |
-
-The `--preset strict` setting uses auto-calibrated values for both filters. If you are uncertain, use `--preset loose` (terminal ratio disabled) and rely on `--min-positional-score` alone as the spurious-hit filter. The positional score has no dependence on depth or preservation, making it inherently more robust for aDNA.
+Two optional filters (`--min-positional-score` and `--min-terminal-ratio`) reject proteins whose read coverage pattern is inconsistent with random fragmentation of a real gene. See [[Spurious-Hit-Filters]] for full documentation, mathematical definitions, diagrams, and aDNA recommendations.
 
 ### Domain-specific models
 
