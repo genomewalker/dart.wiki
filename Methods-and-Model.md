@@ -98,13 +98,15 @@ where $\phi_j$ is the current reference abundance, $L_j$ is the protein length, 
 
 $$\gamma_{ij} = \frac{\exp(\log \tilde{s}_{ij})}{\sum_{k \in \mathcal{R}_i} \exp(\log \tilde{s}_{ik})}$$
 
-**MAP M-step:** Reference abundances are updated under a symmetric Dirichlet$(\alpha_0)$ prior. The MAP estimate is:
+**MAP M-step:** Reference abundances are updated under a symmetric Dirichlet $(\alpha_0)$ prior. The MAP estimate is:
 
 $$\phi_j \;\propto\; \max\!\left(\phi_{\min},\; (\alpha_0 - 1) + \sum_i \gamma_{ij}\right)$$
 
 then renormalised to sum to 1. For $\alpha_0 = 1$ this is MLE; for $\alpha_0 > 1$ it shrinks toward uniform (default 1.001).
 
-The observed log-likelihood $\mathcal{L} = \sum_i \log \sum_{j \in \mathcal{R}_i} \exp(\log \tilde{s}_{ij})$ is tracked for convergence and SQUAREM safeguarding.
+The observed log-likelihood is tracked for convergence and SQUAREM safeguarding:
+
+$$\mathcal{L} = \sum_i \log \sum_{j \in \mathcal{R}_i} \exp(\log \tilde{s}_{ij})$$
 
 #### Damage-aware E-step
 
@@ -148,7 +150,9 @@ $$\theta^{\text{acc}} = \Pi_\Delta\!\left(\theta^0 + 2\alpha r + \alpha^2 v\righ
 
 6. **Stabilisation step** (always applied): $\theta^{\text{stab}} = M(E(\theta^{\text{acc}}))$. This one extra EM step restores monotonicity and is the canonical form of SQUAREM for EM on the probability simplex.
 
-7. **Monotonicity safeguard**: if $\mathcal{L}(\theta^{\text{stab}}) < \mathcal{L}_{\text{prev}} - \delta_{\text{obj}}$, the step is rejected and $\theta^1$ (the plain EM result) is used instead; $\alpha_{\max}$ is reset.
+7. **Monotonicity safeguard**: if the condition below holds, the step is rejected and $\theta^1$ (the plain EM result) is used instead; $\alpha_{\max}$ is reset.
+
+$$\mathcal{L}(\theta^{\text{stab}}) < \mathcal{L}_{\text{prev}} - \delta_{\text{obj}}$$
 
 Each SQUAREM outer step requires 3–4 E+M evaluations but advances the solution by $O(\alpha^2)$, reducing iterations from $O(50)$ to $O(5\text{-}15)$ in typical metagenomes.
 
@@ -186,7 +190,11 @@ $$\log \tilde{\phi}_j^{(t+1)} = (1 - \eta)\,\log \phi_j^{(t)} + \eta\,\log(n_j \
 
 then renormalised. The blend speed $\eta = 0.5$ is fixed internally; $\eta = 1$ would apply full coverage reweighting immediately.
 
-Outer convergence: $\max_j \left|\tilde{\phi}_j^{(t+1)} - \tilde{\phi}_j^{(t)}\right| / \tilde{\phi}_j^{(t)} < \delta_{\text{outer}}$. After convergence, one final inner EM is run at the coverage-adjusted weights so the returned state is self-consistent.
+Outer convergence is declared when:
+
+$$\max_j \frac{\left|\tilde{\phi}_j^{(t+1)} - \tilde{\phi}_j^{(t)}\right|}{\tilde{\phi}_j^{(t)}} < \delta_{\text{outer}}$$
+
+After convergence, one final inner EM is run at the coverage-adjusted weights so the returned state is self-consistent.
 
 #### Which mode to use
 
