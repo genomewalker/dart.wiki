@@ -216,8 +216,10 @@ dart damage-annotate --emi hits.emi \
     --coverage-em \
     --auto-prior-ancient \
     --auto-calibrate-spurious \
-    --min-terminal-ratio 0        # for highly degraded or AT-rich samples
+    --threads 8 -v
 ```
+
+`--auto-calibrate-spurious` estimates the `--min-terminal-ratio` floor from the data; do not also pass `--min-terminal-ratio 0` as it overrides the calibration and disables the floor entirely.
 
 Damage-aware EM is enabled automatically when the EMI contains damage scores (i.e. `hits2emi` was run with `--damage-index`).
 

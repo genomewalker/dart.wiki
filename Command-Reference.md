@@ -132,7 +132,7 @@ See [[Spurious-Hit-Filters]] for full documentation, diagrams, and aDNA recommen
 | `--min-terminal-ratio FLOAT` | `0` (off) | Min normalised terminal/middle coverage ratio |
 | `--auto-calibrate-spurious` | off | Auto-derive both thresholds from data (5th percentile of well-supported proteins). If `--min-terminal-ratio` is explicitly provided, its value is preserved and only the positional score is auto-calibrated. |
 
-**Recommended for aDNA:** `--auto-calibrate-spurious --min-terminal-ratio 0`
+**Recommended for aDNA:** `--auto-calibrate-spurious`
 
 ### Presets
 

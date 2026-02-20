@@ -2,6 +2,7 @@
 - [[Quick Start Tutorial]]
 - [[Command Reference]]
 - [[Output Formats]]
+- [[File-Formats-and-Memory]]
 - [[Methods and Model]]
 - [[Spurious-Hit-Filters]]
 - [[Benchmarks]]

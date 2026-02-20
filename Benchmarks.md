@@ -44,16 +44,16 @@ DART and BLASTX have equivalent functional recall (~68%), both far exceeding FGS
 
 ### Protein damage classification
 
-After EM reassignment, `damage-annotate` computes `assign_mean_posterior`, the EM-weighted mean posterior across all reads assigned to a protein. Evaluated on 69,939 proteins (8 samples, ≥50 non-damaged proteins each):
+After EM reassignment, `damage-annotate` computes `assign_mean_posterior`, the EM-weighted mean posterior across all reads assigned to a protein. Evaluated on 50,868 proteins (8 samples, ≥50 non-damaged proteins each):
 
 | Group | AUC-ROC | P/R/F1 @ optimal τ |
 |-------|---------|---------------------|
-| AT-rich | **0.957** | 99.7% / 89.5% / 0.943 @ τ=0.70 |
-| GC-rich | 0.943 | — (see note below) |
-| Overall | 0.881 | |
+| AT-rich | **0.947** | 99.7% / 88.1% / 0.935 @ τ=0.96 |
+| GC-rich | 0.940 | — (see note below) |
+| Overall | 0.878 | |
 
 <p align="center">
-<img src="protein_benchmark.png" width="800" alt="Protein damage classification: AUC 0.948 AT-rich">
+<img src="protein_benchmark.png" width="800" alt="Protein damage classification: AUC 0.947 AT-rich">
 </p>
 
 Averaging over multiple reads per protein substantially improves discrimination (+10% AUC for AT-rich, +15% for GC-rich).
@@ -61,8 +61,10 @@ Averaging over multiple reads per protein substantially improves discrimination 
 **Note on GC-rich samples and threshold selection.** C→T deamination creates a T/(T+C) terminal enrichment proportional to `d_max × (1 − baseline_C)`. In GC-rich organisms (baseline C ~27%), this enrichment is inherently weak even at high damage rates; DART correctly sets d_max ≈ 0, and discrimination relies on alignment identity and EM posterior evidence rather than a damage magnitude signal. Consequently, a single classification threshold appropriate for AT-rich samples (where `d_max > 0`) is not meaningful for GC-rich samples. We therefore report precision/recall/F1 for AT-rich samples only; GC-rich performance is captured by AUC-ROC (threshold-independent). In practice, DART reports `d_max` per sample, allowing users to apply regime-specific thresholds.
 
 **Recommended thresholds for real data:**
-- AT-rich samples (d_max > 0): τ = **0.70** at protein level (P=99.7%, R=89.5%, F1=0.943), τ = **0.75** at read level (P=98.4%, R=71.3%, F1=0.827)
+- AT-rich samples (d_max > 0): τ = **0.96** at protein level (P=99.7%, R=88.1%, F1=0.935), τ = **0.75** at read level (P=98.4%, R=71.3%, F1=0.827)
 - GC-rich samples (d_max ≈ 0): rely on AUC/ROC; any threshold is sample-specific
+
+**Note on streaming EM.** For very large EMI files, `damage-annotate` automatically switches to streaming EM (standard EM without SQUAREM acceleration) when estimated memory exceeds `--em-max-memory` (default 4 GB). Streaming mode has been validated to produce equivalent AUC on the KapK benchmark (AT-rich 0.949 vs 0.947, GC-rich 0.941 vs 0.940, Overall 0.879 vs 0.878). Benchmark numbers above were produced with in-memory SQUAREM EM.
 
 ### Sample-wide damage detection
 
