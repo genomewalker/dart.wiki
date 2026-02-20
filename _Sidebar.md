@@ -3,4 +3,5 @@
 - [[Command Reference]]
 - [[Output Formats]]
 - [[Methods and Model]]
+- [[Spurious-Hit-Filters]]
 - [[Benchmarks]]
