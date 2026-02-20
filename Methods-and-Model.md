@@ -92,7 +92,7 @@ For read $i$ aligned to reference $j$, the unnormalised log-weight is:
 
 $$\log \tilde{s}_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij}$$
 
-where $\phi_j$ is the current reference abundance, $L_j$ is the protein length, $\beta$ is the inverse-temperature (default 1.0, `--lambda-b`), and $S_{ij}$ is the bit score. The length term $-\frac{1}{2}\log L_j$ corrects for the fact that longer proteins attract more fragment alignments by chance under Poisson fragmentation; it can be disabled with `--no-normalize-length`.
+where $\phi_j$ is the current reference abundance, $L_j$ is the protein length, $\beta$ is the inverse-temperature (`--em-lambda`, default 3.0), and $S_{ij}$ is the bit score. The length term $-\frac{1}{2}\log L_j$ corrects for the fact that longer proteins attract more fragment alignments by chance under Poisson fragmentation.
 
 **E-step:** Responsibilities are computed via logsumexp for numerical stability. Let $\mathcal{R}_i$ be the set of references read $i$ aligns to:
 
@@ -102,13 +102,13 @@ $$\gamma_{ij} = \frac{\exp(\log \tilde{s}_{ij})}{\sum_{k \in \mathcal{R}_i} \exp
 
 $$\phi_j \;\propto\; \max\!\left(\phi_{\min},\; (\alpha_0 - 1) + \sum_i \gamma_{ij}\right)$$
 
-then renormalised to sum to 1. For $\alpha_0 = 1$ this is MLE; for $\alpha_0 > 1$ it shrinks toward uniform (`--alpha-prior`, default 1.001).
+then renormalised to sum to 1. For $\alpha_0 = 1$ this is MLE; for $\alpha_0 > 1$ it shrinks toward uniform (default 1.001).
 
 The observed log-likelihood $\mathcal{L} = \sum_i \log \sum_{j \in \mathcal{R}_i} \exp(\log \tilde{s}_{ij})$ is tracked for convergence and SQUAREM safeguarding.
 
 #### Damage-aware E-step
 
-When `--use-damage` is active, each alignment is treated as a mixture of ancient ($a$) and modern ($m$) hypotheses. The per-read damage probability $p_i$ from Pass 1 and per-alignment log-likelihoods $\ell^a_{ij}$, $\ell^m_{ij}$ from the damage index enter the E-step:
+When the EMI index contains per-read damage scores (embedded by `dart hits2emi --damage-index`), the damage-aware E-step is enabled automatically. Each alignment is treated as a mixture of ancient ($a$) and modern ($m$) hypotheses. The per-read damage probability $p_i$ from Pass 1 and per-alignment log-likelihoods $\ell^a_{ij}$, $\ell^m_{ij}$ from the damage index enter the E-step:
 
 $$\log s^a_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij} + \log p_i + \ell^a_{ij}$$
 
@@ -133,7 +133,7 @@ Standard EM converges at a linear rate governed by the fraction of missing infor
 1. Two standard EM steps: $\theta^1 = M(E(\theta^0))$, $\theta^2 = M(E(\theta^1))$
 2. Residuals: $r = \theta^1 - \theta^0$, $\quad v = (\theta^2 - \theta^1) - r$
 3. Squared norms: $\|r\|^2 = \sum_j r_j^2$, $\;\|v\|^2 = \sum_j v_j^2$, $\;r \cdot v = \sum_j r_j v_j$
-4. Step length (method 3 default, `--squarem-method`):
+4. Step length (method 3, fixed):
 
 $$\alpha = \sqrt{\|r\|^2 / \|v\|^2}$$
 
@@ -150,7 +150,7 @@ $$\theta^{\text{acc}} = \Pi_\Delta\!\left(\theta^0 + 2\alpha r + \alpha^2 v\righ
 
 7. **Monotonicity safeguard**: if $\mathcal{L}(\theta^{\text{stab}}) < \mathcal{L}_{\text{prev}} - \delta_{\text{obj}}$, the step is rejected and $\theta^1$ (the plain EM result) is used instead; $\alpha_{\max}$ is reset.
 
-Each SQUAREM outer step requires 3–4 E+M evaluations but advances the solution by $O(\alpha^2)$, reducing iterations from $O(50)$ to $O(5\text{–}15)$ in typical metagenomes. SQUAREM is active after a configurable warmup (`--squarem-warmup-iters`, default 0).
+Each SQUAREM outer step requires 3–4 E+M evaluations but advances the solution by $O(\alpha^2)$, reducing iterations from $O(50)$ to $O(5\text{–}15)$ in typical metagenomes.
 
 Convergence is declared when the relative change in log-likelihood between outer steps falls below `--em-tol` (default $10^{-6}$). Reads with final $\gamma_{ij} < \epsilon$ (`--em-min-prob`, default $10^{-6}$) are pruned.
 
@@ -184,7 +184,7 @@ where $g(n)$ is a linear gate from 0 to 1 over $[n_{\text{lo}}, n_{\text{hi}}]$ 
 
 $$\log \tilde{\phi}_j^{(t+1)} = (1 - \eta)\,\log \phi_j^{(t)} + \eta\,\log(n_j \cdot w_j + \epsilon)$$
 
-then renormalised. $\eta$ (`--coverage-eta`, default 0.5) controls the blend speed; $\eta = 1$ applies full coverage reweighting immediately.
+then renormalised. The blend speed $\eta = 0.5$ is fixed internally; $\eta = 1$ would apply full coverage reweighting immediately.
 
 Outer convergence: $\max_j \left|\tilde{\phi}_j^{(t+1)} - \tilde{\phi}_j^{(t)}\right| / \tilde{\phi}_j^{(t)} < \delta_{\text{outer}}$. After convergence, one final inner EM is run at the coverage-adjusted weights so the returned state is self-consistent.
 
@@ -195,21 +195,23 @@ Three EM modes are available, composable in any combination:
 | Mode | Flag | Cost | When to use |
 |------|------|------|-------------|
 | Plain EM + SQUAREM | (default) | ~5–15 inner iterations | Modern DNA; quick runs; abundance estimation without damage weighting |
-| Damage-aware EM | `--use-damage` | ~2× per iteration | **Recommended for aDNA** — reads route to references that explain their damage pattern, not just their bit score |
+| Damage-aware EM | automatic when EMI has damage scores | ~2× per iteration | **Recommended for aDNA** — enabled automatically when `hits2emi --damage-index` was used |
 | Coverage-aware outer loop | `--coverage-em` | 3–5× total (outer × inner) | Complex databases with many paralogs or conserved domains; when false positives from homologous decoys are a concern |
 
-**Why damage-aware EM matters for aDNA:** Without damage weighting, a multi-mapping read aligns equally well to two references and the EM splits its weight by abundance alone. With `--use-damage`, a read with strong 5′ C→T damage gets higher responsibility $\gamma^a_{ij}$ for the reference where its damage pattern is positionally consistent with the gene model. This systematically favours authentic ancient assignments over modern contaminants that happen to share a conserved region.
+**Why damage-aware EM matters for aDNA:** Without damage weighting, a multi-mapping read aligns equally well to two references and the EM splits its weight by abundance alone. When damage scores are present in the EMI, a read with strong 5′ C→T damage gets higher responsibility $\gamma^a_{ij}$ for the reference where its damage pattern is positionally consistent with the gene model. This systematically favours authentic ancient assignments over modern contaminants that happen to share a conserved region.
 
 **Why coverage-aware EM matters for complex databases:** A spurious hit to a conserved catalytic domain attracts many reads to the same 20 aa pocket, producing a sharp pileup. Plain EM has no way to penalise this — it only sees total read counts, not their positional distribution. Coverage-aware EM down-weights the reference proportional to how non-uniform its pileup is, diverting those reads to references with more coherent coverage. The effect is largest in databases with many homologs (e.g. KEGG with thousands of enzyme families sharing active-site residues).
 
 **Recommended defaults for aDNA metagenomics:**
 ```bash
 dart damage-annotate --emi hits.emi \
-    --use-damage \
     --coverage-em \
+    --auto-prior-ancient \
     --auto-calibrate-spurious \
     --min-terminal-ratio 0        # for highly degraded or AT-rich samples
 ```
+
+Damage-aware EM is enabled automatically when the EMI contains damage scores (i.e. `hits2emi` was run with `--damage-index`).
 
 ### Frame scoring
 
