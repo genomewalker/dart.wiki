@@ -1,6 +1,6 @@
 # Command Reference
 
-Use `agp --help` for the top-level command list.
+Use `dart --help` for the top-level command list.
 
 ## Tutorial wrapper (`examples/tutorial/run_tutorial.sh`)
 

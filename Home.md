@@ -1,4 +1,4 @@
-# DART: DART
+# DART: Damage-Aware Read Translation
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -7,7 +7,7 @@ DART translates ancient DNA (aDNA) reads into proteins for functional annotation
 ## Overview
 
 <p align="center">
-<img src="agp_pipeline.png" width="700" alt="DART pipeline: three-row overview">
+<img src="dart_pipeline.png" width="700" alt="DART pipeline: three-row overview">
 </p>
 
 The pipeline runs in three stages. **Pass 1** scans all reads to measure the sample's damage level. **Pass 2** translates reads into proteins using that damage estimate to rescue genes that would otherwise be missed. **Functional annotation** searches those proteins against databases and scores each hit for authentic ancient damage.
