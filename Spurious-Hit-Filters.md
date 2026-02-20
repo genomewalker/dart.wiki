@@ -19,18 +19,32 @@ $$d_{\mathrm{uniq}} = \frac{|\mathcal{S}|}{\min(n,\; L)} \qquad w_{\mathrm{span}
 $|\mathcal{S}|$ is the number of distinct alignment start positions, $n$ is the read count, $L$ is the reference protein length in amino acids, and $p_{\max}, p_{\min}$ are the outermost and innermost observed start positions. $d_{\mathrm{uniq}}$ measures how many distinct start positions are used relative to the maximum possible. $w_{\mathrm{span}}$ measures how far apart the outermost starts are relative to the protein length. The geometric mean requires **both** to be simultaneously high.
 
 ```
-              reference protein (100 aa)
-              |------------------------------------------|
+  reference protein (100 aa)
+  |<-------- 0-50 aa -------->|<-------- 50-100 aa ------->|
 
-Spurious      ^^^^^^^^^^^
-(motif hit)   reads pile up near one position
-              w_span = 0.12,  d_uniq = 0.55
-              s_pos = sqrt(0.12 * 0.55) = 0.26   FAIL
+Spurious (motif hit) - all reads pile up in one region:
 
-Authentic     ^   ^  ^    ^   ^    ^   ^   ^  ^    ^
-(real gene)   reads start at many positions across protein
-              w_span = 0.88,  d_uniq = 1.00
-              s_pos = sqrt(0.88 * 1.00) = 0.94   PASS
+  coverage
+  10 |          ████████████████
+   8 |          ████████████████
+   6 |          ████████████████
+   4 |          ████████████████
+   2 |          ████████████████
+     |---+------+------+------+-
+     0  10     40     70    100
+
+  w_span = 0.12,  d_uniq = 0.55,  s_pos = 0.26   FAIL
+
+Authentic (real gene) - reads start across the full length:
+
+  coverage
+   6 | █  ██  █  █   █  ██  █ █
+   4 | █  ██  █  █   █  ██  █ █
+   2 | ██ ██ ██  ██ ██  ██ ██ █
+     |---+------+------+------+-
+     0  10     40     70    100
+
+  w_span = 0.88,  d_uniq = 1.00,  s_pos = 0.94   PASS
 ```
 
 **aDNA robustness: high.** The positional score measures read start diversity, not depth, and is unaffected by damage or differential preservation. It is the preferred filter for ancient DNA.
@@ -48,20 +62,58 @@ where the terminal zone width is $e = \mathrm{clamp}(\lfloor L/10 \rfloor,\; 1,\
 The raw ratio is **normalised** by the theoretically expected ratio for a real gene given mean read alignment length $R$. Without this, short reads (15–50 aa) systematically under-cover terminal positions, making the raw ratio 0.5–0.7 even for authentic genes. After normalisation, $\rho \approx 1.0$ for real genes regardless of protein or read length, and $\rho \ll 1$ for any hit that leaves one or both ends uncovered.
 
 ```
-     reference protein (100 aa)
-     |<- edge ->|<-------------- middle -------------->|<- edge ->|
+  reference protein (100 aa)
+  |<- 10aa ->|<-------------- middle (80 aa) -------------->|<- 10aa ->|
 
-Case 1 — interior domain hit:
-   left ~ 0   right ~ 0    c_mid ~ 8    rho_norm ~ 0.06   FAIL ✓
+Case 1 — interior domain hit (conserved internal domain, ends uncovered):
 
-Case 2 — N-terminal domain hit:
-   left ~ 8   right ~ 0    c_mid ~ 1    rho_norm ~ 0.0    FAIL ✓
+  coverage
+  10 |          ████████████████████████████████████████
+   8 |          ████████████████████████████████████████
+   6 |          ████████████████████████████████████████
+   4 |          ████████████████████████████████████████
+   2 |          ████████████████████████████████████████
+     |---+------+-------------------------------+------+-
+     0  10     20                              80     100
 
-Case 3 — C-terminal domain hit:
-   left ~ 0   right ~ 8    c_mid ~ 1    rho_norm ~ 0.0    FAIL ✓
+  left ~ 0   right ~ 0   c_mid ~ 8   rho_norm ~ 0.06   FAIL ✓
 
-Case 4 — authentic gene (uniform coverage):
-   left ~ 7   right ~ 7    c_mid ~ 9    rho_norm ~ 0.78   PASS ✓
+Case 2 — N-terminal domain hit (left end covered, right end bare):
+
+  coverage
+  10 | ████████████████████████
+   8 | ████████████████████████
+   6 | ████████████████████████
+   4 | ████████████████████████
+   2 | ████████████████████████
+     |---+------+-------------------------------+------+-
+     0  10     20                              80     100
+
+  left ~ 8   right ~ 0   c_mid ~ 1   rho_norm ~ 0.0    FAIL ✓
+
+Case 3 — C-terminal domain hit (right end covered, left end bare):
+
+  coverage
+  10 |                              ████████████████████████
+   8 |                              ████████████████████████
+   6 |                              ████████████████████████
+   4 |                              ████████████████████████
+   2 |                              ████████████████████████
+     |---+------+-------------------------------+------+-
+     0  10     20                              80     100
+
+  left ~ 0   right ~ 8   c_mid ~ 1   rho_norm ~ 0.0    FAIL ✓
+
+Case 4 — authentic gene (reads spread across full length):
+
+  coverage
+  10 | ██  █ ██ █  ██  █ ██ █  ██  █ ██ █  ██  █ ██ █  ██  █ ██
+   8 | ██  █ ██ █  ██  █ ██ █  ██  █ ██ █  ██  █ ██ █  ██  █ ██
+   6 | ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██
+     |---+------+-------------------------------+------+-
+     0  10     20                              80     100
+
+  left ~ 7   right ~ 7   c_mid ~ 9   rho_norm ~ 0.78   PASS ✓
 ```
 
 **aDNA robustness: moderate.** The normalisation corrects for read-length geometry but cannot correct for **differential preservation**:

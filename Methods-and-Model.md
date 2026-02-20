@@ -188,6 +188,29 @@ then renormalised. $\eta$ (`--coverage-eta`, default 0.5) controls the blend spe
 
 Outer convergence: $\max_j \left|\tilde{\phi}_j^{(t+1)} - \tilde{\phi}_j^{(t)}\right| / \tilde{\phi}_j^{(t)} < \delta_{\text{outer}}$. After convergence, one final inner EM is run at the coverage-adjusted weights so the returned state is self-consistent.
 
+#### Which mode to use
+
+Three EM modes are available, composable in any combination:
+
+| Mode | Flag | Cost | When to use |
+|------|------|------|-------------|
+| Plain EM + SQUAREM | (default) | ~5–15 inner iterations | Modern DNA; quick runs; abundance estimation without damage weighting |
+| Damage-aware EM | `--use-damage` | ~2× per iteration | **Recommended for aDNA** — reads route to references that explain their damage pattern, not just their bit score |
+| Coverage-aware outer loop | `--coverage-em` | 3–5× total (outer × inner) | Complex databases with many paralogs or conserved domains; when false positives from homologous decoys are a concern |
+
+**Why damage-aware EM matters for aDNA:** Without damage weighting, a multi-mapping read aligns equally well to two references and the EM splits its weight by abundance alone. With `--use-damage`, a read with strong 5′ C→T damage gets higher responsibility $\gamma^a_{ij}$ for the reference where its damage pattern is positionally consistent with the gene model. This systematically favours authentic ancient assignments over modern contaminants that happen to share a conserved region.
+
+**Why coverage-aware EM matters for complex databases:** A spurious hit to a conserved catalytic domain attracts many reads to the same 20 aa pocket, producing a sharp pileup. Plain EM has no way to penalise this — it only sees total read counts, not their positional distribution. Coverage-aware EM down-weights the reference proportional to how non-uniform its pileup is, diverting those reads to references with more coherent coverage. The effect is largest in databases with many homologs (e.g. KEGG with thousands of enzyme families sharing active-site residues).
+
+**Recommended defaults for aDNA metagenomics:**
+```bash
+dart damage-annotate --emi hits.emi \
+    --use-damage \
+    --coverage-em \
+    --auto-calibrate-spurious \
+    --min-terminal-ratio 0        # for highly degraded or AT-rich samples
+```
+
 ### Frame scoring
 
 DART evaluates all six reading frames for each read and selects the frame with the highest composite coding score. The score is a weighted product of signals:
