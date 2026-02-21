@@ -89,7 +89,7 @@ $$\log BF_{\text{sites}}^{-} = w_0 (m-k)\log\frac{1-q_A}{1-q_{\text{modern}}}$$
 
 and the final site contribution is
 
-$$\log BF_{\text{sites}} = \operatorname{clip}\!\left(\log BF_{\text{sites}}^{+} + \log BF_{\text{sites}}^{-},\; [-s_c,\; +s_c]\right)$$
+$$\log BF_{\text{sites}} = \text{clip}\left(\log BF_{\text{sites}}^{+} + \log BF_{\text{sites}}^{-},\ [-s_c,\ +s_c]\right)$$
 
 where $s_c$ is the `--site-cap` parameter (default 3.0).
 
