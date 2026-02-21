@@ -87,7 +87,11 @@ When Channel B validates sample-level damage, a tempered absence term is also ap
 
 $$\log BF_{\text{sites}}^{-} = w_0 (m-k)\log\frac{1-q_A}{1-q_{\text{modern}}}$$
 
-and the final site contribution is $\log BF_{\text{sites}} = \text{clip}(\log BF_{\text{sites}}^{+} + \log BF_{\text{sites}}^{-}, [-\text{site\_cap}, +\text{site\_cap}])$.
+and the final site contribution is
+
+$$\log BF_{\text{sites}} = \operatorname{clip}\!\left(\log BF_{\text{sites}}^{+} + \log BF_{\text{sites}}^{-},\; [-s_c,\; +s_c]\right)$$
+
+where $s_c$ is the `--site-cap` parameter (default 3.0).
 
 **Identity evidence ($BF_{\text{identity}}$):** In the KapK benchmark, ancient proteins aligned at higher identity to reference databases than spurious matches (mean 93.3% vs 90.5%), likely because genuine ancient reads come from organisms closely related to sequenced reference genomes. The Bayes factor is:
 
