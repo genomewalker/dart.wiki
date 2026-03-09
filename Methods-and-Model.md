@@ -58,7 +58,7 @@ $$\text{LLR} = \sum_{i \in \text{terminal}} \log \frac{P(B_i \mid \text{damage},
 
 where $B_i$ is the observed base at position $i$, $P(B_i \mid \text{damage}) = (1 - \delta(i)) \cdot b_T + \delta(i)$ for T observations (a T could be original or damage-converted), and $P(B_i \mid \text{no damage}) = b_T$. The LLR is converted to a posterior via a Bayesian update starting from the sample-level prior $\pi_0$:
 
-$$p_{\text{read}} = \gamma_B \cdot \sigma\!\left(\text{logit}(\pi_0) + \text{LLR}\right)$$
+$$p_{\text{read}} = \gamma_B \cdot \sigma\left(\text{logit}(\pi_0) + \text{LLR}\right)$$
 
 The modulation factor $\gamma_B \in \{0, 0.5, 1\}$ suppresses per-read scores for samples where Channel B validation failed (no real damage) or is inconclusive, preventing the score from conveying false confidence when the sample-level signal is absent.
 
@@ -152,8 +152,8 @@ Standard EM converges at a linear rate governed by the fraction of missing infor
 **Algorithm** (one SQUAREM iteration starting from $\theta^0 = \phi^{(t)}$):
 
 1. Two standard EM steps: $\theta^1 = M(E(\theta^0))$, $\theta^2 = M(E(\theta^1))$
-2. Residuals: $r = \theta^1 - \theta^0$, $\quad v = (\theta^2 - \theta^1) - r$
-3. Squared norms: $\|r\|^2 = \sum_j r_j^2$, $\;\|v\|^2 = \sum_j v_j^2$, $\;r \cdot v = \sum_j r_j v_j$
+2. Residuals: $r = \theta^1 - \theta^0$, $v = (\theta^2 - \theta^1) - r$
+3. Squared norms: $\|r\|^2 = \sum_j r_j^2$, $\|v\|^2 = \sum_j v_j^2$, $r \cdot v = \sum_j r_j v_j$
 4. Step length (method 3, fixed):
 
 $$\alpha = \sqrt{\|r\|^2 / \|v\|^2}$$
@@ -163,7 +163,7 @@ $$\alpha = \sqrt{\|r\|^2 / \|v\|^2}$$
 
 5. Extrapolate and project to simplex:
 
-$$\theta^{\text{acc}} = \Pi_\Delta\!\left(\theta^0 + 2\alpha r + \alpha^2 v\right)$$
+$$\theta^{\text{acc}} = \Pi_\Delta\left(\theta^0 + 2\alpha r + \alpha^2 v\right)$$
 
    (negative entries clamped to $\phi_{\min}$ before renormalising).
 
@@ -199,7 +199,7 @@ $$G_j = 2\, n_{\text{eff},j}\, D_j \;\sim\; \chi^2(B-1) \text{ under } H_0$$
 
 **Coverage weight** (null-corrected Gaussian penalty):
 
-$$w_j = \exp\!\left(-\frac{\tau \cdot g(n_{\text{eff},j}) \cdot \max(0,\; G_j - (B-1))}{2}\right)$$
+$$w_j = \exp\left(-\frac{\tau \cdot g(n_{\text{eff},j}) \cdot \max(0,\; G_j - (B-1))}{2}\right)$$
 
 where $g(n)$ is a linear gate from 0 to 1 over $[n_{\text{lo}}, n_{\text{hi}}]$ — proteins with fewer than $n_{\text{lo}}$ effective reads receive no penalty because the coverage signal is too noisy. Excess deviance above the $\chi^2$ null mean $(B-1)$ drives the penalty; proteins with genuinely uniform coverage (small $G_j$) get $w_j \approx 1$.
 
