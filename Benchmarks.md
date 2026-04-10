@@ -2,7 +2,7 @@
 
 Benchmark headline results are kept here for quick reference; full per-sample plots/tables and interpretation should live in the project wiki to keep README focused for new users.
 
-Benchmark scripts and processed data are in [`benchmark/`](../benchmark/).
+Benchmark scripts and processed data are in [`benchmark/`](https://github.com/genomewalker/dart/tree/main/benchmark).
 
 ### Gene prediction
 
