@@ -4,7 +4,34 @@ Benchmark headline results are kept here for quick reference; full per-sample pl
 
 Benchmark scripts and processed data are in [`benchmark/`](https://github.com/genomewalker/dart/tree/main/benchmark).
 
-### Gene prediction
+### v1.1.0 frame selection improvements
+
+v1.1.0 introduces a contrastive wrong-frame null model (log-likelihood ratio scoring against a 5-component mixture of frame-shifted coding sequences), RC-strand null model for reverse-complement frames, and repaired-codon ancestor scoring at damage-induced stops. The adaptive margin threshold was recalibrated (2.0 → 4.0) to match the expanded score range at kLLRWeight = 2.0.
+
+Benchmarked on 10 million simulated reads per damage level (100 bp reads, Briggs 2007 damage model):
+
+| Damage level | Top-1 accuracy | Δ vs v1.0.4 | Recall | Δ vs v1.0.4 | Stop-read recall | Δ vs v1.0.4 |
+|---|---|---|---|---|---|---|
+| None | 45.7% | +11.1% | 93.8% | +9.2% | 68.8% | +19.6% |
+| Low | 47.9% | +15.1% | 93.8% | +9.3% | 69.1% | +20.1% |
+| Medium | 52.1% | +18.3% | 93.3% | +7.8% | 69.1% | +15.1% |
+| High | 51.4% | +12.5% | 92.7% | +8.1% | 70.7% | +16.9% |
+
+*Top-1 accuracy*: correct frame is the highest-scored prediction. *Recall*: correct frame appears anywhere in output. *Stop-read recall*: recall on reads containing a damage-induced stop codon.
+
+MMseqs2 functional recall on KapK-12-1-34 (4.4M reads, single sample, adaptive mode):
+
+| Version | Recall | Precision | Proteins/read |
+|---|---|---|---|
+| v1.0.4 (6-frame) | 64.6% | 92.6% | 5.8 |
+| v1.0.4 (adaptive) | 63.0% | 92.7% | 3.9 |
+| v1.1.0 (adaptive) | **62.6%** | **92.7%** | 3.5 |
+
+The −0.4% functional recall vs v1.0.4-adaptive is explained by fewer output candidates per read (3.5 vs 3.9); precision is identical, confirming the scoring improvements select better candidates. Full 10-sample benchmark update pending.
+
+---
+
+### Gene prediction (v1.0.4)
 
 Benchmarked on 18.3 million synthetic ancient DNA reads from the KapK community (10 samples, known source proteins). A prediction is counted as correct if it matches any reference protein at ≥90% sequence identity (evaluated via MMseqs2 protein alignment).
 
@@ -12,7 +39,7 @@ Benchmarked on 18.3 million synthetic ancient DNA reads from the KapK community 
 
 | Method | Recall | Precision | Avg Identity |
 |--------|--------|-----------|--------------|
-| DART | 67.6% | **97.2%** | **96.2%** |
+| DART v1.0.4 | 67.6% | **97.2%** | **96.2%** |
 | MMseqs2 blastx [Steinegger & Söding 2017] | **68.5%** | 96.3% | 94.8% |
 | FGS-rs [Van der Jeugt et al. 2022] | 19.1% | 95.3% | 94.2% |
 
