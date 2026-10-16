@@ -96,7 +96,7 @@ make -j$(nproc)
 ### 5-minute tutorial run (recommended)
 
 DART ships a reproducible tutorial in `examples/tutorial/` with:
-- `reads.fq.gz` (KapK synthetic ancient reads)
+- `reads.fq.gz` (synthetic ancient DNA reads)
 - `ref_proteins.faa.gz` (matched reference subset)
 - `run_tutorial.sh` (end-to-end pipeline)
 
@@ -109,26 +109,30 @@ DART=../../build/dart DB=./ref_proteins.faa.gz bash run_tutorial.sh
 
 See [[Quick Start Tutorial]] for step-by-step commands and expected outputs.
 
-### Sample damage assessment only
+### Damage profile only (`dart profile`)
 
 ```bash
-dart sample-damage reads.fq.gz
+dart profile reads.fq.gz -o profile.json
 ```
 
 Output (JSON):
 ```json
 {
-  "version": "0.4.0",
+  "version": "1.1.0-58-ge9b79d0",
+  "libtaph": "7540cc8646d9c59f9286c78c0af4020e5a93441d",
   "input": "reads.fq.gz",
   "domain": "gtdb",
   "sequences": 50000,
   "damage": {
-    "level": "HIGH DAMAGE",
-    "d_max": 16.3,
-    "lambda_5prime": 0.480,
-    "lambda_3prime": 0.480,
+    "level": "high",
+    "d_max": 28.77,
+    "d_max_5prime": 28.70,
+    "d_max_3prime": 15.53,
+    "lambda_5prime": 0.244,
+    "lambda_3prime": 0.227,
+    "channel_b_valid": true,
     "damage_validated": true,
-    "library_type": "double-stranded"
+    ...
   }
 }
 ```
@@ -141,6 +145,8 @@ Output (JSON):
 
 - [[Quick Start Tutorial]] — step-by-step pipeline with expected outputs
 - [[Command Reference]] — all CLI flags
-- [[Output Formats]] — GFF3, AGD, EMI, and TSV schemas
+- [[Output Formats]] — GFF3, AGD, EMI v7, and TSV schemas
+- [[Interpreting Results]] — what the EM, damage and authentication columns mean
+- [[File-Formats-and-Memory]] — file layouts, memory and I/O sizing
 - [[Methods and Model]] — damage model math, Bayesian scoring, EM, frame scoring
 - [[Benchmarks]] — gene prediction and damage classification results

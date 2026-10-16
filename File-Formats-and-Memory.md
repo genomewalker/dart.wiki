@@ -1,296 +1,139 @@
 # File Formats and Memory Usage
 
-This page documents every file format produced or consumed by dart, the data each file contains, and how to estimate memory and compute requirements for each subcommand.
+> **Status as of 2026-10-16** (DART `main`, commit 78d253b). EMI is **v7**; the v5/v6 layout that
+> used to be described here is no longer read by `damage-annotate` or `ref-stats`. Column-level
+> output schemas are in [[Output Formats]]; their meaning in [[Interpreting Results]].
 
 ---
 
-## Input Formats
+## Input formats
 
-dart reads standard sequence files. No special pre-processing is required.
+| Format | Extension | Compressed | Used by |
+|--------|-----------|-----------|---------|
+| FASTQ / FASTA reads | `.fq`, `.fastq`, `.fa` | `.gz` | `predict`, `profile`, `simulate` output |
+| MMseqs2 hits, 16 columns | `.tsv` | `.gz` | `hits2emi`, `ref-stats --hits` |
+| MMseqs2 query / result / target DBs | — | — | `hits2emi-stream` |
+| fqdup damage summary (`TDM1`) | — | — | `predict --library-profile` |
+| Null model sidecar (`bin lo hi mu beta n`) | `.tsv` | — | `damage-annotate --em-null-model` |
+| Calibration model | — | — | `damage-annotate --em-calib-model` (from `fit-calib`) |
 
-| Format | Extension | Compressed | Notes |
-|--------|-----------|-----------|-------|
-| FASTA | `.fa`, `.fasta` | `.gz` | Protein or nucleotide |
-| FASTQ | `.fq`, `.fastq` | `.gz` | Nucleotide only |
-
-Gzip decompression uses `pigz` when available, falling back to `zcat`. Files are read in a single streaming pass; peak memory from I/O is bounded by the read buffer, not file size.
+The 16-column hits order is fixed:
+`query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,qlen,tlen,qaln,taln`.
+gzip input is decompressed in process (rapidgzip with ISA-L); there is no pigz/zcat dependency.
 
 ---
 
-## dart predict — Outputs
+## `dart predict` outputs
 
-`dart predict` reads FASTQ/FASTA and writes three output files.
+| File | Flag | Content |
+|------|------|---------|
+| GFF3 | `-o` | One `CDS` line per ORF with `damage_pct`, `p_damaged`, `aa_corr`, `stop_fix` |
+| Protein FASTA | `--fasta-aa` | ORF id `<read>_<strand>_<frame>_<ordinal>` plus damage attributes in the header |
+| Masked proteins | `--fasta-aa-masked` | Terminal damage stops as `X` (search input) |
+| AGD damage index | `--damage-index` | Binary, one record per ORF: length, frame, strand, `p_read`, terminal codon context; header holds `d_max`, `lambda` and the library damage state. `dart damage-info` prints it. |
+| JSON summary | `--summary` | Sample damage profile and run statistics, including the libtaph SHA |
 
-### GFF3 Gene Predictions (`.gff`)
+---
 
-Standard GFF3. Column 9 carries dart-specific attributes:
+## EMI v7 (`hits2emi`, `hits2emi-stream`, `emi-merge`)
 
-| Attribute | Type | Description |
-|-----------|------|-------------|
-| `ID` | string | Unique gene identifier (`gene<N>`) |
-| `frame` | int | Best reading frame (0, 1, or 2) |
-| `conf` | float | Overall coding confidence (0–1) |
-| `frame_pmax` | float | Posterior probability of the best frame |
-| `frame_margin` | float | Gap between best and second-best frame posteriors |
-| `damage_signal` | float | Damage consistency score (0.5 = baseline) |
-| `damage_pct` | float | Per-read damage percentage (0–100) |
-| `p_damaged` | float | Bayesian probability the read carries real damage (0–1) |
-| `log_lr` | float | Log likelihood ratio: damage vs. modern model |
-| `aa_corr` | int | Amino acid positions corrected by Bayesian stop repair |
-| `stop_fix` | int | Stop codons repaired |
-| `int_stops` | int | Remaining internal stop codons |
-
-Coordinates are 1-based (GFF3 standard). Score column (col 6) carries the coding confidence.
-
-### Protein FASTA (`.faa`)
-
-One entry per predicted gene containing the **original** translated protein sequence. The corrected sequence (after Bayesian stop repair) is intentionally not written here — it is metadata, not a biological measurement.
-
-### AGD Damage Index (`.agd`)
-
-A binary hash table written alongside predictions. Required as input to `dart hits2emi` when damage-aware EM is desired.
-
-**Magic:** `"AGD\x01"` (4 bytes, little-endian `0x01444741`)
-**Current version:** 3
-**Lookup:** O(1) by read name using FNV-1a hash with open chaining.
-
-**File layout:**
+Magic `AGPEMI02`, version 7, little-endian.
 
 ```
-[64-byte header]
-  magic           u32
-  version         u32
-  num_records     u64   total reads stored
-  num_buckets     u64   hash table capacity
-  d_max           f32   sample-level maximum damage rate
-  lambda          f32   damage decay rate (typically 0.3 aa⁻¹)
-  library_type    u8    0=unknown, 1=single-stranded, 2=double-stranded
-  damage_validated u8   (v3) both channels agree on real damage
-  damage_artifact  u8   (v3) Channel A fired but Channel B flat
-  channel_b_valid  u8   (v3) sufficient stop-codon data for Channel B
-  stop_decay_llr  f32   (v3) log-likelihood ratio for stop-codon excess
-  terminal_shift  f32   (v3) measured 5′ T/(T+C) elevation
-  _reserved[20]
-[Hash table buckets: num_buckets × 4 bytes]
-[Records: num_records × 32 bytes]
-[Chain pointers: num_records × 4 bytes]
+header (256 B: counts, flags, d_max, lambda, block target, section table)
+block directory      one entry per block: start row, rows, first/last read, chunk offset
+read degree          u16 per read + u32 escape array for degrees ≥ 65535
+read → block         u32 per read
+read annotations     fixed-size per-read record (empty when written by hits2emi / hits2emi-stream)
+block chunks         per block, one ZSTD chunk per column (hot columns first, then cold)
+read-name dictionary front-coded, ZSTD
+ref-name dictionary  front-coded, ZSTD
+footer               trailing magic (detects truncation)
 ```
 
-**Per-read record (32 bytes):**
+Rows are in total order: read, then bit score descending, then reference, then original order.
+Blocks target 65,536 rows but never split a read. Per-row fields are listed in
+[[Output Formats]]. Coordinates and lengths are 16-bit.
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `id_hash` | `u64` | FNV-1a hash of the read name |
-| `seq_len` | `u16` | DNA sequence length (bp) |
-| `frame_strand` | `u8` | bits[1:0] = frame (0–2); bit[7] = reverse strand |
-| `damage_pct_q` | `u8` | `damage_pct × 2`, resolution 0.5%, max 127.5% |
-| `p_damaged_q` | `u8` | `p_read_damaged × 255`, quantised to 8 bits |
-| `n_5prime` | `u8` | Number of 5′ terminal codons stored (0–5) |
-| `n_3prime` | `u8` | Number of 3′ terminal codons stored (0–5) |
-| `codons_5prime[5]` | `u8[5]` | Codon indices from 5′ end (TCAG encoding, 0–63) |
-| `codons_3prime[5]` | `u8[5]` | Codon indices from 3′ end |
-| `nt_5prime[3]` | `u8[3]` | 12 nucleotides from 5′ terminus, 2 bits each (T=0 C=1 A=2 G=3) |
-| `nt_3prime[3]` | `u8[3]` | 12 nucleotides from 3′ terminus |
+Three writers produce identical rows for the same alignments:
 
-AGD file size scales as approximately **40 bytes × number of predicted genes**.
+| Writer | Input | Memory |
+|--------|-------|--------|
+| `hits2emi` | 16-column TSV | Parses with a bounded budget (`--memory`), then holds all rows in RAM for the v7 sort (≈1 GB for 2.2 M rows) |
+| `hits2emi-stream` | MMseqs2 DBs | Independent of the number of hits: reference map, block table and a bounded reorder ring |
+| `emi-merge` | Several v7 files | Streaming; global read/ref dictionaries plus a reorder ring |
+
+`dart emi-verify` checks the invariants (degree CSR, totals, no duplicate `(read, target)`, per-read
+order, footer).
 
 ---
 
-## dart hits2emi — Outputs
+## `dart damage-annotate` outputs
 
-`dart hits2emi` converts MMseqs2 tabular output into the EMI v5 columnar index, optionally embedding per-read damage scores from an AGD file.
+| File | Flag | Rows |
+|------|------|------|
+| Per-read TSV | `-o` | One per assigned read (EM columns appended by default) |
+| Gene summary | `--gene-summary` | One per reference passing the filters (28 columns) |
+| Protein summary | `--protein-summary` | One per reference (75 columns, including authentication) |
+| Filtered proteins | `--protein-filtered` | Protein summary rows that pass the filters |
+| Combined | `--combined-output` | Protein + gene summary per target |
+| Unique BLAST8 | `--blast8-unique` | Unique mappers only |
+| Sites | `--sites` | Per-site damage calls |
+| Corrected proteins | `--corrected` | Reference-guided corrected FASTA |
+| `.dcx` | `--dcx` | Columnar interchange (grain A reads, grain B sites); replaces `--sites`, `-o`, `--protein-summary` |
+| Analysis bundle | `--analysis-prefix P` | `P.reads.tsv`, `P.protein.tsv`, `P.blast8.unique.tsv`, `P.categories.tsv` |
+| Functional summary | `--functional-summary` (with `--map`) | One per group: `db function_id level n_genes n_reads n_ancient n_modern n_undetermined ancient_frac ci_low ci_high mean_posterior n_damaged_genes damaged_gene_frac damage_enrichment` |
 
-### EMI v5 Columnar Index (`.emi`)
+## `dart ref-stats` output
 
-**Magic:** `"AGPEMI02"` (8 bytes, little-endian `0x3230494D45504741`)
-**Current version:** 5
-**Layout:** Columnar, Parquet-inspired. Rows are partitioned into **row groups** of 64 K alignments. Each column is stored as an independent compressed chunk within its row group, enabling parallel I/O and predicate pushdown.
-
-**File structure:**
-
-```
-[128-byte header]
-  magic                       u64
-  version                     u32   (must be 5)
-  flags                       u32   bit 0 = sorted by (read, score desc)
-                                    bit 1 = has alignment strings
-                                    bit 2 = has row-group read index
-  num_alignments              u64
-  num_reads                   u32
-  num_refs                    u32
-  num_row_groups              u32
-  row_group_size              u32   fixed at 65536
-  row_group_dir_offset        u64   → row group directory
-  string_dict_offset          u64   → read/ref name dictionaries
-  csr_offsets_offset          u64   → CSR read→alignment index
-  d_max                       f32   sample-level damage
-  lambda                      f32   decay rate
-  _reserved[36]
-
-[Row group directory: num_row_groups × RowGroupMeta]
-  Each RowGroupMeta = {
-    num_rows: u32,  first_read_idx: u32,
-    columns[21]: ColumnChunk  (offset u64, sizes u32, codec u8, stats)
-  }
-
-[String dictionaries]
-  read names: count u32, offsets u32[], data bytes (null-separated)
-  ref  names: count u32, offsets u32[], data bytes
-
-[Row group data — 21 column types per group]
-
-[Optional row-group read index]
-[CSR read offsets: (num_reads+1) × u64]
-```
-
-**Columns stored per alignment:**
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `READ_IDX` | `u32` | Read index (into string dictionary) |
-| `REF_IDX` | `u32` | Reference/protein index |
-| `BIT_SCORE` | `f32` | MMseqs2 bit score |
-| `DAMAGE_SCORE` | `f32` | Per-read $p_{\text{damaged}}$ prior from AGD (0 if no AGD) |
-| `EVALUE_LOG10` | `f32` | $\log_{10}(E\text{-value})$ |
-| `IDENTITY_Q` | `u16` | Fractional identity × 65535 |
-| `ALN_LEN` | `u16` | Alignment length (amino acids) |
-| `QSTART`, `QEND` | `u16` | Query start/end (1-based) |
-| `TSTART`, `TEND` | `u16` | Target start/end (1-based) |
-| `TLEN` | `u16` | Target (reference protein) length |
-| `QLEN` | `u16` | Query read length |
-| `MISMATCH`, `GAPOPEN` | `u16` | Alignment statistics |
-| `QALN`, `TALN` | `var` | Query/target alignment strings (optional) |
-| `DMG_K` | `u16` | Damage-consistent hits among opportunities |
-| `DMG_M` | `u16` | Total damage opportunities in aligned columns |
-| `DMG_LL_A` | `f32` | $\log P(\text{evidence} \mid \text{ancient})$ |
-| `DMG_LL_M` | `f32` | $\log P(\text{evidence} \mid \text{modern})$ |
-
-Compression per column chunk is selectable (none, LZ4, or zstd). EMI files are typically 60–70% of the uncompressed size of the equivalent BLAST tabular output.
+One TSV per sample: `sample_id ref_id ref_length n_reads n_alns breadth depth_mean avg_identity`.
 
 ---
 
-## dart damage-annotate — Outputs
+## Memory and I/O
 
-All outputs share a common `--analysis-prefix <PATH>` prefix.
+### `dart predict`
 
-### reads.tsv
+Read-by-read; peak memory is the read buffer plus the damage-profile cache. Typically 2–8 GB.
 
-One row per alignment. Key columns:
+### `dart hits2emi`
 
-| Column | Description |
-|--------|-------------|
-| `query_id` | AGP read name (encodes strand and frame, e.g. `READ_+_1`) |
-| `target_id` | Reference protein identifier |
-| `evalue`, `bits`, `fident`, `alnlen` | Alignment statistics |
-| `damage_consistent`, `non_damage` | Counts of C→T / G→A hits in opportune vs. non-opportune positions |
-| `p_damaged`, `posterior` | Per-alignment Bayesian damage probability |
-| `is_damaged` | Binary classification (`.` if not damage-informative) |
-| `gamma` | EM assignment weight (0–1); 1.0 for best hit when not multi-mapping |
-| `gamma_ancient` | EM-weighted ancient probability |
-| `em_keep` | Whether the alignment is retained after EM filtering |
-| `tier`, `damage_class` | Confidence tier and damage class label |
+Bounded parse (`--memory`, default 10% of RAM), then all rows in RAM for the v7 encode: about
+450 bytes per hit (1.0 GB peak for 2.2 M hits). `--memory` and `--streaming` do not cap that
+second step. Use `hits2emi-stream` for searches with hundreds of millions of hits.
 
-### protein.tsv
+### `dart damage-annotate`
 
-One row per reference protein that passes mapping filters. 47 columns covering:
+The EMI is memory-mapped, and block chunks are read with `pread` (safe on NFS under many threads).
+The EM streams its hot columns from an `O_DIRECT` tape in `--em-tape-dir` / `DART_EM_TAPE_DIR`, so
+per-alignment EM state is not held in RAM; per-read state is about 68 bytes per read. Put the tape
+on node-local NVMe for large libraries.
 
-- **Counts:** `n_reads`, `eff_reads` (EM-weighted), `n_damage_reads`, `n_damaged`
-- **Damage statistics:** `max_p_damaged`, `mean_p_damaged`, `frac_damaged`, `p_protein_damaged`, `log_bf`, `delta_mle`, confidence interval
-- **Coverage:** `breadth`, `abundance`, `depth_evenness`, `coverage_deviance`, `completeness_fhat`
-- **Positional filters:** `positional_score`, `terminal_middle_ratio`, `n_unique_starts`, `start_diversity`, `start_span`
-- **EM assignments:** `assign_n_reads`, `assign_ancient_frac`, `assign_ci_low`, `assign_ci_high`
-- **Filter outcome:** `pass_mapping_filter`, `filter_fail` (reason string if failed)
+The older planning rule (about 3 × EMI size in-memory, 1.5 × streaming, `--em-max-memory`
+auto-switch at 4096 MB) was measured on the pre-tape EM of v1.1.0 and has not been re-measured for
+the tape path.
 
-### genes.tsv (`--gene-summary`)
+### `dart ref-stats`
 
-One row per reference passing all filters. 28 columns — a subset of protein.tsv focused on abundance and damage:
+One bitset per covered reference plus running sums. With `--emi`, a background thread reads the
+file sequentially, which keeps NFS readahead working and fills the page cache with the whole file.
+Measured on 2026-10-16, 32 threads, cold NFS:
 
-`target_id`, `n_reads`, `eff_reads`, `n_damage_reads`, `eff_damage_reads`, `n_ancient`, `n_modern`, `n_undetermined`, `ancient_frac`, `ci_low`, `ci_high`, `mean_posterior`, `mean_identity`, `breadth`, `abundance`, `depth_std`, `depth_evenness`, `n_unique_starts`, `start_diversity`, `start_span`, `positional_score`, `terminal_middle_ratio`, `avg_aln_len`, `std_aln_len`, `coverage_deviance`, `completeness_fhat`, `coverage_weight`, `abundance_adjusted`.
+| EMI size | Alignments | References | Wall | RSS |
+|----------|-----------|-----------|------|-----|
+| 47 GB | 3.9 B | 48 M | 1 min 48 s | 7.6 GB |
+| 189 GB | 15.4 B | 52 M | 3 min 39 s | 11.6 GB |
 
-### functional.tsv (`--functional-summary`)
-
-One row per functional group (KO, CAZy family, etc.) from a `--map gene→group` file. 15 columns:
-
-`db`, `function_id`, `level`, `n_genes`, `n_reads`, `n_ancient`, `n_modern`, `n_undetermined`, `ancient_frac`, `ci_low`, `ci_high`, `mean_posterior`, `n_damaged_genes`, `damaged_gene_frac`, `damage_enrichment`.
-
-`damage_enrichment` is the ratio of this group's `damaged_gene_frac` to the global baseline.
+For EMI files of 47–453 GB, RSS stayed between 7 and 13 GB. Run one large library per node.
 
 ---
 
-## Memory Usage
-
-### dart predict
-
-Memory scales with **read length and read count** processed simultaneously. The frame selector and scoring model operate read-by-read; peak usage is dominated by the read buffer and the damage model profile cache (keyed on sequence length). Typical usage: **2–8 GB** regardless of total dataset size.
-
-### dart hits2emi
-
-Reads the AGD hash table entirely into RAM, then streams the MMseqs2 TSV. Peak usage is dominated by the in-memory string dictionary for read and reference names. Typical usage: **4–16 GB** for databases up to 10 million reference proteins.
-
-### dart damage-annotate
-
-This is the memory-intensive step. The EMI file is memory-mapped (`mmap MAP_PRIVATE`), so its pages are backed by the OS file cache. On top of this, the EM solver materialises flat columnar arrays in heap memory.
-
-**In-memory EM mode** (default when data fits within `--em-max-memory`):
-
-$$M_{\text{total}} \approx M_{\text{EMI}} + N_{\text{aln}} \times 48 \;\text{bytes} + N_{\text{reads}} \times 8 \;\text{bytes}$$
-
-where $M_{\text{EMI}}$ is the EMI file size (OS page cache), $N_{\text{aln}}$ is the number of alignments, and the 48 bytes/alignment covers six 4-byte columnar arrays plus two 8-byte `double` gamma accumulators per SQUAREM iteration.
-
-For a 70 GB EMI file with 1.2 billion alignments and 46 million reads:
-
-$$M_{\text{total}} \approx 70\;\text{GB} + 1.2 \times 10^9 \times 48\;\text{B} + 4.6 \times 10^7 \times 8\;\text{B} \approx 70 + 58 + 0.4 \approx 128\;\text{GB}$$
-
-**Streaming EM mode** (enabled automatically when the estimate exceeds `--em-max-memory`):
-
-$$M_{\text{total}} \approx M_{\text{EMI}} + N_{\text{refs}} \times 40 \;\text{bytes}$$
-
-The full gamma array is never materialised; computation happens within each 64 K-row row-group scan. Runtime increases approximately 2.5× compared to in-memory mode.
-
-**The `--em-max-memory` / `-m` flag** (default: 4096 MB) sets the threshold at which dart automatically switches to streaming. The switch is transparent: dart estimates required memory before loading data and streams if the estimate exceeds the limit.
-
-To force streaming unconditionally: `--em-streaming`.
-
----
-
-### Memory Planning Table
-
-For cluster jobs, allocate based on EMI file size. The rule of thumb is **3× EMI file size** for in-memory mode (comfortable headroom). Use 1.5× for streaming mode.
-
-| EMI file size | In-memory allocation | Streaming allocation | Auto-streams at `-m` |
-|---------------|---------------------|---------------------|----------------------|
-| 5 GB | 16 GB | 8 GB | ≤ 3 GB |
-| 15 GB | 48 GB | 24 GB | ≤ 9 GB |
-| 30 GB | 96 GB | 48 GB | ≤ 18 GB |
-| 50 GB | 160 GB | 80 GB | ≤ 30 GB |
-| 70 GB | 220 GB | 110 GB | ≤ 42 GB |
-| 100 GB | 310 GB | 155 GB | ≤ 60 GB |
-
-**Snakemake/SLURM resource function** (scales dynamically per-sample):
-
-```python
-resources:
-    mem_mb = lambda wc, input: max(32000, int(os.path.getsize(input.emi) / 1e6) * 3),
-    runtime = 0
-params:
-    em_memory = lambda wc, input: max(8000, int(os.path.getsize(input.emi) / 1e6))
-shell:
-    "dart damage-annotate --emi {input.emi} -m {params.em_memory} ..."
-```
-
-This gives dart a comfortable EM memory cap (1× file size) within a 3× SLURM allocation, with streaming as automatic fallback for any sample that exceeds the cap.
-
----
-
-## Format Version History
+## Format version history
 
 | Format | Version | Key change |
 |--------|---------|------------|
-| AGD | v1 | Initial flat hash table |
-| AGD | v2 | Added codon terminal arrays |
-| AGD | v3 | Added two-channel validation fields (`damage_validated`, `stop_decay_llr`, …) |
-| EMI | v1 (`AGPEMI01`) | Flat record layout, 32 bytes/alignment |
-| EMI | v2 (`AGPEMI02`) | Columnar row-group layout, row group read index |
-| EMI | v3 | Row-group read index for fast seeking |
-| EMI | v4 | Added `QSTART`, `QEND`, `MISMATCH`, `GAPOPEN` columns |
-| EMI | v5 | Added `DMG_K`, `DMG_M`, `DMG_LL_A`, `DMG_LL_M` (damage evidence columns) |
+| AGD | v1–v3 | Hash table; terminal codon arrays; two-channel validation fields |
+| AGD | v5+ | Library damage state in the header (`255` = older index without it) |
+| EMI | v1–v5 | Flat, then columnar row groups; damage evidence columns in v5 |
+| EMI | v6 | Last row-group format, written by `hits2emi` until commit c57e0b0 |
+| EMI | v7 | Read-aligned blocks, degree CSR, front-coded name dictionaries, footer magic; the only version read since cbb5944 |
