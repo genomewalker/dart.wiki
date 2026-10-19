@@ -1,9 +1,8 @@
 # Command Reference
 
-> **Status as of 2026-10-16** (DART `main` after v1.1.0, commit 78d253b). Covers every registered
+> **Status as of 2026-10-17** (DART `main` after v1.1.0, commit eb64e70). Covers every registered
 > subcommand. EMI files are **v7** throughout; `damage-annotate` and `ref-stats` read nothing else.
-> `dart <command> --help` prints the built-in help; where it disagrees with this page (noted below),
-> this page follows the code.
+> `dart <command> --help` prints the built-in help.
 
 `dart --help` lists the commands:
 
@@ -67,8 +66,6 @@ dart predict -i reads.fq.gz -o predictions.gff --fasta-aa proteins.faa \
 |------|-----|
 | `--library-profile FILE` | Production: the library-level damage summary sidecar (binary, magic `TDM1`) that **fqdup** writes at merge/profile time. Its `d_max`, `lambda` and damaged-fraction prior become the authoritative damage gate. |
 | `--allow-self-profile` | Standalone runs: estimate the profile from `-i` itself. Self-profiling is unreliable on deduplicated libraries, which is why it is opt-in. |
-
-Neither flag appears in `predict --help` yet.
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -154,8 +151,8 @@ dart hits2emi-stream <targetDB> <out.emi> <threads> <manifest> [d_max=0.0] [lamb
 - `ring`: reorder window in blocks (`0` = auto, `3 × threads + 4`).
 - Per-read annotations are left empty; `damage-annotate` reads them from `--damage-index`.
 
-Arguments are positional; there is no `--help` (running it without arguments prints the usage line
-and exits 2).
+Arguments are positional; `--help` prints the usage (running it without arguments prints the usage
+line and exits 2).
 
 ---
 
@@ -170,7 +167,7 @@ dart emi-merge <out.emi> <threads> <in1.emi> <in2.emi> [in3.emi ...]
 
 Reads and references are unioned by name. Duplicate `(read, target)` pairs collapse to the best
 bit score, so joint EM never double-counts a membership. Alignment payloads pass through unchanged.
-Streaming, like `hits2emi-stream`. Positional arguments; no `--help`.
+Streaming, like `hits2emi-stream`. Positional arguments; `--help` prints the usage.
 
 ---
 
@@ -184,8 +181,6 @@ present, no duplicate `(read, target)` pairs, and rows are in canonical per-read
 ```bash
 dart emi-verify <in.emi> [threads=8]
 ```
-
-`emi-verify --help` currently treats `--help` as a file name and aborts.
 
 ---
 
@@ -208,13 +203,11 @@ Column meanings for every output are in [[Interpreting Results]].
 | **Null model.** EM refuses to run without one, because a flat targeted database can force-map reads from absent proteins onto their nearest homolog. | `--em-null-model FILE` (fit one with `--fit-null-from decoy_hits.tsv --null-out null.tsv`), or `--no-null` to accept the risk explicitly |
 | **EM tape directory**, when EM runs on the streaming tape path: EM on (the default) with no `--em-null-model`, no `--em-calib-model`, no `--em-audit` and no `--em-use-damage-mapping` (`--no-null` runs therefore need it). The other configurations run EM in memory and need no tape. | `--em-tape-dir DIR` or `DART_EM_TAPE_DIR` (the flag wins). For production use fast node-local NVMe, not `/tmp` and not NFS; tmpfs does not support `O_DIRECT` at all. Small runs (the tutorial) work on ordinary disk. The run creates and removes a unique subdirectory. |
 
-`--no-null` and the tape options are not all listed in `damage-annotate --help`.
-
 ### Input / output
 
 | Flag | Description |
 |------|-------------|
-| `--emi, -i FILE` | EMI v7 (required; `--help` still says "v5") |
+| `--emi, -i FILE` | EMI v7 (required) |
 | `--damage-index FILE` | `.agd` from `predict` (per-read `p_read`, synonymous damage) |
 | `-o FILE` | Per-read TSV (default: stdout) |
 | `--gene-summary FILE` | Per-gene statistics |
@@ -237,7 +230,7 @@ Column meanings for every output are in [[Interpreting Results]].
 |------|---------|-------------|
 | `--no-em` | — | Best hit only |
 | `--em-iters N` | `100` | Max iterations |
-| `--em-lambda F` | `ln 2 ≈ 0.693` | Bit-score temperature (bits → nats). `--help` still says 3.0. |
+| `--em-lambda F` | `ln 2 ≈ 0.693` | Bit-score temperature (bits → nats). |
 | `--em-tol F` | `1e-4` | Convergence tolerance |
 | `--em-min-prob F` | `1e-6` | Minimum `gamma` to keep an assignment |
 | `--em-min-margin F` | `0.5` | Minimum top1 − top2 `gamma` for a read to count as damage/auth evidence |
