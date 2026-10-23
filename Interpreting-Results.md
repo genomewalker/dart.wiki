@@ -37,7 +37,7 @@ a `<emi>.null` in which no bin is fitted (the stderr `Null model:` line says `0 
 
 ## 2. Per-read damage evidence
 
-The posterior combines three log Bayes factors with a prior (`--prior-ancient`, default 0.10):
+The posterior combines three log Bayes factors with a prior: the library's own π when it is DETECTED, otherwise 0.10 (`--prior-ancient` or `--auto-prior-ancient` override it):
 
 ```
 posterior = logistic( logit(prior) + logBF_terminal + logBF_sites + logBF_identity )

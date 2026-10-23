@@ -301,7 +301,7 @@ With `--em-calib-model`, a read is kept when `log f_true − log f_0 ≥ 0.5`, r
 |------|---------|-------------|
 | `--d-max F`, `--lambda F` | damage index | Damage parameters; needed only without `--damage-index` |
 | `--refine-damage` | off | Re-estimate `d_max` from EM assignments |
-| `--prior-ancient F` / `--auto-prior-ancient` | `0.10` | Prior P(ancient) / estimate it from mean `p_read` |
+| `--prior-ancient F` / `--auto-prior-ancient` | library π if DETECTED, else `0.10` | Read prior P(ancient) / estimate it from mean `p_read` |
 
 Model parameters. Their defaults set the output columns, so change them only with a reason:
 
