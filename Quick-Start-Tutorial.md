@@ -1,6 +1,6 @@
 # Quick Start Tutorial
 
-> Status as of 2026-10-19: checked against DART main `eb64e70`.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
 
 The bundled example in `examples/tutorial/` contains synthetic reads, matching reference proteins and a workflow script. This page documents the commands; it does not prescribe output counts or runtime for another revision or library.
 
@@ -38,7 +38,8 @@ mmseqs easy-search output/proteins.faa ref_proteins.faa.gz output/hits.tsv outpu
 mmseqs easy-search output/proteins.decoy.faa ref_proteins.faa.gz output/decoy_hits.tsv output/tmp "${SEARCH[@]}"
 
 dart hits2emi -i output/hits.tsv -o output/hits.emi \
-  --damage-index output/predictions.agd --decoy-hits output/decoy_hits.tsv -t 16
+  --damage-index output/predictions.agd --decoy-hits output/decoy_hits.tsv \
+  --decoy-fasta output/proteins.decoy.faa -t 16
 
 dart emi-verify output/hits.emi
 
@@ -53,7 +54,7 @@ The search column order is required by `hits2emi`. Use `--fasta-aa-masked` inste
 
 ## Inspecting results
 
-Check `emi-verify` for `VERIFY: PASS`, then inspect the actual TSV headers. Read-level `posterior` and protein-level authentication are separate. The script's count of reads with posterior >=0.5 is not the CLI's default `is_damaged` threshold of 0.7 and is not a count of authenticated proteins.
+Check `emi-verify` for `VERIFY: PASS`, then inspect the actual TSV headers. Read-level `posterior` and protein-level authentication are separate. The script's "Reads called damaged" line counts `is_damaged = 1` (posterior at least 0.7); it is a read count, not a count of authenticated proteins. Protein authentication is in `protein_summary.tsv` (`protein_auth_tier`, `auth_binom_call`).
 
 A `library_not_authenticatable` warning means that the supplied or self-estimated profile lacks a usable library damage rate. Per-read scores can still be emitted. Supplying a library profile does not guarantee an ancient call; its state and evidence must pass the same checks.
 

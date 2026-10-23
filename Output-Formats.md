@@ -1,6 +1,6 @@
 # Output Formats
 
-> Status as of 2026-10-23: checked against DART main `eb64e70`; the per-read table gains `null_p` on branch `null-model`.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
 
 Column lists below follow the emitted headers. Value interpretation: [[Interpreting Results]].
 
@@ -84,7 +84,7 @@ gamma gamma_ancient best_hit em_keep em_keep_threshold em_margin em_ref_neff em_
 gamma_null null_p em_reject_reason
 ```
 
-`null_p` (DART branch `null-model`, to be merged for v2.0.0) is `NA` without a decoy null model.
+`null_p` is `NA` without a decoy null model or when the read's length bin is unfit.
 
 ## Gene summary (`--gene-summary`)
 
@@ -126,7 +126,7 @@ Both commands write the libtaph profile JSON, byte-identical for the same reads 
 [libtaph JSON field guide](https://github.com/genomewalker/libtaph/blob/main/docs/interpretation.md)
 describes every field. `identity.libtaph_git_sha` records the libtaph build that wrote it.
 
-Status as of 2026-10-20 (v2.0.0, libtaph c3b3a5d):
+Changes in v2.0.0 (libtaph c3b3a5d):
 
 | Field | Change |
 |---|---|

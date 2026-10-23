@@ -1,8 +1,8 @@
 # Command Reference
 
-> Status as of 2026-10-23: checked against DART branch `null-model` (per-read null chance rule, default `--null-p-max 0.05`, sidecar version 2), to be merged into release/v2.0.0.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
 
-EMI is v7. Parser behavior is authoritative when built-in help is stale; the current help still advertises removed EM modes (see below).
+EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
 `dart --help` lists the commands:
 
@@ -16,7 +16,8 @@ EMI is v7. Parser behavior is authoritative when built-in help is stale; the cur
 | [`emi-verify`](#dart-emi-verify) | Structural / invariant check of an EMI v7 |
 | [`damage-annotate`](#dart-damage-annotate) | EM read assignment, damage scoring, protein authentication |
 | [`ref-stats`](#dart-ref-stats) | Per-reference coverage / identity for one sample |
-| [`damage-info`](#dart-damage-info) | Print the damage profile stored in an `.agd` |
+| [`null`](#dart-null) | Fit or pool the decoy null model (`.null`) shared by the runs of one database |
+| [`damage-info`](#dart-damage-info) | Print the damage profile in an `.agd`, or a `.null` null model with its provenance |
 | [`simulate`](#dart-simulate) | Synthetic aDNA reads (Briggs model) + truth TSV |
 | [`eval`](#dart-eval) | Score `predict` output against `simulate` truth |
 | [`fit-calib`](#dart-fit-calib) | Fit the coherent-LR EM calibration model from a labelled search |
@@ -57,7 +58,7 @@ Gene prediction from FASTQ/FASTA reads with damage-aware frame selection.
 
 ```bash
 dart predict -i reads.fq.gz -o predictions.gff --fasta-aa proteins.faa \
-    --damage-index predictions.agd --library-profile library.tdm1 -t 16
+    --damage-index predictions.agd --library-profile library.tdmg -t 16
 ```
 
 **Damage profile source.** With damage detection enabled, `predict` requires one of:
@@ -228,7 +229,7 @@ dart damage-annotate --emi hits.emi --damage-index predictions.agd \
 ```
 
 With `hits.emi.null` next to the EMI (from `hits2emi --decoy-hits`) nothing else is needed; the
-stderr line `Null model: ... (sidecar next to the EMI, k/6 bins fitted)` says which file was used.
+stderr line `Null model: ... (sidecar next to the EMI, k own, p pooled, u unfit of 6 bins; ...)` says which file was used.
 
 Column meanings for every output are in [[Interpreting Results]].
 

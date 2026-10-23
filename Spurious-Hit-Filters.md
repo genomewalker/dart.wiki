@@ -1,6 +1,6 @@
 # Spurious-Hit Filters
 
-> Status as of 2026-10-23: checked against DART branch `null-model` (per-read null chance rule, default `--null-p-max 0.05`, sidecar version 2), to be merged into release/v2.0.0.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
 
 These filters describe assignment coverage. They are separate from the EM null model and from protein damage authentication. Neither coverage pattern proves that a hit is true or false.
 
@@ -29,10 +29,11 @@ dart damage-annotate --emi hits.emi --damage-index predictions.agd \
   --auto-calibrate-spurious --min-terminal-ratio 0 -o annotated.tsv
 ```
 
-The null model is `hits.emi.null` next to the EMI, written by `hits2emi --decoy-hits`. Auto-calibration itself neither guarantees a false-discovery rate nor accounts for every preservation bias.
+Auto-calibration itself neither guarantees a false-discovery rate nor accounts for every preservation bias.
 
 ## Chance-hit rule (`null_p`)
 
+The null model is `hits.emi.null` next to the EMI, written by `hits2emi --decoy-hits`.
 With a decoy null, each read's best hit gets `null_p = w_b · (1 − exp(−exp(−(bits − mu_b)/beta_b)))`:
 `b` is the aligned-length bin of the best hit, `mu_b` and `beta_b` the bin's Gumbel fit to decoy best
 hits, and `w_b` the share of submitted decoys whose best hit landed in that bin. It is the chance

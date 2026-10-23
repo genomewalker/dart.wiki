@@ -1,6 +1,6 @@
 # DART: Damage-Aware Read Translation
 
-> Status as of 2026-10-19: checked against DART main `eb64e70`.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
 
 DART predicts protein-coding ORFs from ancient DNA reads and annotates protein-search alignments with reference assignments and damage evidence.
 
@@ -16,7 +16,7 @@ Damage-aware prediction uses `--library-profile FILE`, a binary TDM1 damage summ
 
 `--em-use-damage-mapping` opts into the joint damage E-step, including its mixture and ancient responsibilities. Loading damage scores into EMI does not enable that option automatically. Per-read damage scores and the protein-level authentication call are different outputs.
 
-EM requires a null model or explicit `--no-null`. The null comes with the pipeline: `predict --decoy-every 10` writes reversed decoy peptides next to `--fasta-aa`, `hits2emi --decoy-hits` fits them into `<emi>.null`, and `damage-annotate` loads that file by itself (`--em-null-model` or a calibration model override it). The null-free tape path (`--no-null`) also requires `--em-tape-dir` or `DART_EM_TAPE_DIR` on storage supporting `O_DIRECT`.
+EM requires a null model or explicit `--no-null`. The null comes with the pipeline: `predict --decoy-every 10` writes reversed decoy peptides next to `--fasta-aa`, `hits2emi --decoy-hits` fits them into `<emi>.null`, and `damage-annotate` loads that file by itself (`--em-null-model` or a calibration model override it). EM runs on an `O_DIRECT` tape with or without a null model (only `--em-calib-model` and `--em-use-damage-mapping` run it in memory), so pass `--em-tape-dir` or set `DART_EM_TAPE_DIR` to node-local disk.
 
 ## Build and run
 

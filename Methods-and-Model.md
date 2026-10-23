@@ -1,6 +1,6 @@
 # Methods and Model
 
-> Status as of 2026-10-19: checked against DART main `eb64e70` and its pinned libtaph revision.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` and its pinned libtaph `c3b3a5d`.
 
 ## Damage model
 

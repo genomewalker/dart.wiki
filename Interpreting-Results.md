@@ -1,6 +1,6 @@
 # Interpreting Results
 
-> Status as of 2026-10-23: checked against DART branch `null-model` (per-read null chance rule, default `--null-p-max 0.05`, sidecar version 2), to be merged into release/v2.0.0.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
 
 This page covers read assignment, damage evidence and protein authentication. Schemas: [[Output Formats]]. Flags: [[Command Reference]].
 
@@ -27,12 +27,12 @@ Only step 3 is a protein-level ancient call. A high per-read posterior is eviden
 | `em_ref_neff` | Effective competing real references, `1 / Σ gamma_real²`; real weights are normalized separately from the null. 1 = unique. |
 | `em_ambiguous` | `1` when `em_reject_reason ≠ 0`, `em_margin < 0.5` or `em_ref_neff > 2`. Ambiguous reads still count for abundance, but not as damage or authentication evidence. |
 | `gamma_null` | Responsibility of the null (spurious-hit) component in the EM. Informative with a calibration model; with the uncalibrated decoy null it stays near 0 and does not drive rejection. |
-| `null_p` | Chance probability of the read's best hit: the probability that a decoy query gets a best hit in the same aligned-length bin with at least this bit score. `NA` without a null model or in an unfit bin. Small is good; above `--null-p-max` (0.01) the read is flagged. |
+| `null_p` | Chance probability of the read's best hit: the probability that a decoy query gets a best hit in the same aligned-length bin with at least this bit score. `NA` without a null model or in an unfit bin. Small is good; above `--null-p-max` (0.05) the read is flagged. |
 | `em_reject_reason` | Bitmask, `0` = kept. `1` chance hit: `null_p > --null-p-max` with the decoy null (`<emi>.null` or `--em-null-model`), or, with `--em-calib-model`, LLR ≤ −5 (or `gamma_null > --em-null-tau` without an LLR); `2` low margin; `4` high `neff`; `8` abstain (calibrated runs only): the evidence cannot separate a true hit from the null (LLR between the reject and keep thresholds). Values add, e.g. `6` = low margin + high neff. On the uncalibrated null path a `1` flags the read but leaves `em_keep` unchanged. |
 
 Without a loaded null or calibration model, explicit `--no-null` runs have no null component: `gamma_null` is uninformative and bits `1` and `8`
 cannot fire (`cmd_damage_annotate.cpp`), so reads from proteins absent from the database can be force-mapped to a homolog. The same holds for
-a `<emi>.null` in which no bin is fitted (the stderr `Null model:` line says `0/6 bins fitted`). Use the decoy null (`hits2emi --decoy-hits`,
+a `<emi>.null` in which no bin is fitted (the stderr `Null model:` line says `0 own, 0 pooled, 6 unfit of 6 bins`). Use the decoy null (`hits2emi --decoy-hits`,
 `dart null`) or a calibration model when absent-source reads are part of the intended analysis.
 
 ## 2. Per-read damage evidence
@@ -101,10 +101,6 @@ target residues / covered positions; `avg_identity` is the mean alignment identi
 `ceil(mean target span) + 10` positions at each end are ignored (still divided by the full length),
 using the implementation's interval convention. Coverage is per library; compare
 libraries explicitly rather than pooling them.
-
-## Tutorial read counts
-
-The tutorial count at posterior >=0.5 is an example-script summary, not the default read threshold or a protein-level call.
 
 ## Reading the profile JSON
 

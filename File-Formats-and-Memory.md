@@ -1,6 +1,6 @@
 # File Formats and Memory Usage
 
-> Status as of 2026-10-23: checked against DART branch `null-model` (per-read null chance rule, default `--null-p-max 0.05`, sidecar version 2), to be merged into release/v2.0.0.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
 
 ## Inputs and prediction products
 
@@ -68,7 +68,7 @@ through `--em-null-model` with a warning; `dart null` refuses it because it carr
 
 ## Memory and I/O
 
-`predict` processes reads in batches and can retain profiling/training data. Its memory is not a fixed number independent of input and settings.
+`predict` processes reads in batches and can retain profiling/training data. Its memory grows with the batch size and the profiling and training buffers it keeps; measure it on a representative library.
 
 `hits2emi --memory` controls TSV parsing, not the full v7 encode. That encode materializes rows and alignment strings for sorting. `--streaming` does not make this whole command bounded-memory. For MMseqs2 database input use `hits2emi-stream`; it avoids retaining every alignment but still holds metadata and name dictionaries whose size grows with distinct reads/references. The same qualification applies to `emi-merge`.
 
@@ -80,6 +80,4 @@ With `--dcx`, records are sorted by target before writing. DART keeps them in me
 
 `ref-stats --emi` decodes blocks and accumulates reference coverage, identities and read counts. A sequential prefetch thread can populate the file in page cache. Size the allocation from distinct references, reference lengths and actual measurements; old per-library timings are not general memory or throughput bounds.
 
-## Annotation outputs
-
-Per-read, gene, protein, site, corrected-protein and functional outputs are listed in [[Output Formats]]. `--dcx` selects the columnar interchange path and requires EM. Its optional multi-map output is separate from the ordinary one-assignment-per-read TSV.
+The annotation outputs are listed in [[Output Formats]]. `--dcx` selects the columnar interchange path and requires EM. Its optional multi-map output is separate from the ordinary one-assignment-per-read TSV.
