@@ -1,6 +1,6 @@
 # Command Reference
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `344d19f` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
 
 EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
@@ -278,7 +278,9 @@ The EM uses fixed settings: at most 100 iterations, tolerance 1e-4, bit-score te
 | `--em-null-model FILE` | `<emi>.null` when present | Decoy null model: the binary `.null` sidecar (see [[File Formats and Memory]]), or the deprecated `bin lo hi mu beta n` TSV with a warning. The binary model is on the raw bit scale and is scaled by the EM's bit temperature (ln 2) at load |
 | `--em-calib-model FILE` | — | Calibrated true-hit and null densities from `fit-calib` |
 | `--no-null` | — | Run EM without a null model, also when `<emi>.null` exists |
-| `--null-p-max P` | `0.05` | Reject a read (bit `1`) when `null_p`, the chance that a decoy query gets a best hit in the same aligned-length bin scoring at least as high, exceeds `P`. Uncalibrated null only |
+| `--null-fdr Q` | `0.05` | Default reject rule: flag a read (bit `1`) when its per-bin target-decoy q-value `null_q` exceeds `Q`. Uncalibrated null only |
+| `--null-queries N` | damage index records | Queries searched, the scale of the FDR. Give it when the searched set differs from the predicted proteins |
+| `--null-p-max P` | — | Instead of `--null-fdr`: flag a read when `null_p`, the chance that a decoy query gets a best hit in the same aligned-length bin scoring at least as high, exceeds `P`. Exclusive with `--null-fdr` |
 | `--em-null-tau F` | `0.5` | Calibrated null column only (`--em-calib-model`): reject a read when `gamma_null > tau` |
 
 A sidecar in which no bin is fitted (fewer than two decoy queries with hits; a database too small
@@ -286,12 +288,14 @@ for chance hits) is reported as such and runs EM with the null coordinate off, t
 `--no-null`. `--fit-null-from` and `--null-out` were removed in 2.0: use `hits2emi --decoy-hits`
 or `dart null`.
 
-The stderr `Null model:` line names the rule and its basis, e.g. `reject null_p > 0.05 per submitted
-decoy` (or `per decoy with a hit` when the sidecar lacks the submitted count). At the end one line
-per bin reports `null reject: bin 10-12 reads=N flagged=K (f%) bits at null_p=0.05: S*`, where `S*`
-is the bit score below which that bin's best hits are flagged (`NA` when the bin's share of decoys
-is at most `--null-p-max`, so it never flags), and a total line counts the flagged reads that have no
-mismatch and therefore no table row.
+The stderr `Null model:` line names the rule and its basis, e.g. `reject per-bin target-decoy q > 0.05`
+or `reject null_p > 0.05`, per submitted decoy or per decoy with a hit when the sidecar lacks the
+submitted count. At the end one line per bin reports `null reject: bin 10-12 reads=N flagged=K (f%)`,
+then under the FDR rule `chance=C bits at null_fdr=0.05: B`, where `C` is the chance best hits
+expected in the bin and `B` the lowest kept bit score (`NA` when nothing is flagged), or under
+`--null-p-max` `bits at null_p=0.05: S*`, the score below which the bin flags (`NA` when the bin
+never flags). A total line counts the flagged reads that have no mismatch and therefore no table
+row.
 
 With `--em-calib-model`, a read is kept when `log f_true − log f_0 ≥ 0.5`, rejected when it is ≤ −5, and abstains in between (excluded, not counted as rejected).
 

@@ -1,6 +1,6 @@
 # Interpreting Results
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `344d19f` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
 
 This page covers read assignment, damage evidence and protein authentication. Schemas: [[Output Formats]]. Flags: [[Command Reference]].
 
@@ -27,8 +27,9 @@ Only step 3 is a protein-level ancient call. A high per-read posterior is eviden
 | `em_ref_neff` | Effective competing real references, `1 / Σ gamma_real²`; real weights are normalized separately from the null. 1 = unique. |
 | `em_ambiguous` | `1` when `em_reject_reason ≠ 0`, `em_margin < 0.5` or `em_ref_neff > 2`. Ambiguous reads still count for abundance, but not as damage or authentication evidence. |
 | `gamma_null` | Responsibility of the null (spurious-hit) component in the EM. Informative with a calibration model; with the uncalibrated decoy null it stays near 0 and does not drive rejection. |
-| `null_p` | Chance probability of the read's best hit: the probability that a decoy query gets a best hit in the same aligned-length bin with at least this bit score. `NA` without a null model or in an unfit bin. Small is good; above `--null-p-max` (0.05) the read is flagged. |
-| `em_reject_reason` | Bitmask, `0` = kept. `1` chance hit: `null_p > --null-p-max` with the decoy null (`<emi>.null` or `--em-null-model`), or, with `--em-calib-model`, LLR ≤ −5 (or `gamma_null > --em-null-tau` without an LLR); `2` low margin; `4` high `neff`; `8` abstain (calibrated runs only): the evidence cannot separate a true hit from the null (LLR between the reject and keep thresholds). Values add, e.g. `6` = low margin + high neff. On the uncalibrated null path a `1` flags the read but leaves `em_keep` unchanged. |
+| `null_p` | Chance probability of the read's best hit: the probability that a decoy query gets a best hit in the same aligned-length bin with at least this bit score. `NA` without a null model or in an unfit bin. Small is good. |
+| `null_q` | Per-bin target-decoy q-value of the best hit: the false discovery rate of keeping this read and every read in its bin that scores at least as high. Above `--null-fdr` (0.05) the read is flagged. `NA` without a hit, in an unfit bin, or under `--null-p-max`. |
+| `em_reject_reason` | Bitmask, `0` = kept. `1` chance hit: `null_q > --null-fdr` (or `null_p > --null-p-max`) with the decoy null (`<emi>.null` or `--em-null-model`), or, with `--em-calib-model`, LLR ≤ −5 (or `gamma_null > --em-null-tau` without an LLR); `2` low margin; `4` high `neff`; `8` abstain (calibrated runs only): the evidence cannot separate a true hit from the null (LLR between the reject and keep thresholds). Values add, e.g. `6` = low margin + high neff. On the uncalibrated null path a `1` flags the read but leaves `em_keep` unchanged. |
 
 Without a loaded null or calibration model, explicit `--no-null` runs have no null component: `gamma_null` is uninformative and bits `1` and `8`
 cannot fire (`cmd_damage_annotate.cpp`), so reads from proteins absent from the database can be force-mapped to a homolog. The same holds for

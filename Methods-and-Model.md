@@ -1,6 +1,6 @@
 # Methods and Model
 
-> Status as of 2026-10-23: checked line by line against DART release/v2.0.0 `344d19f` (the read-prior, null-floor and refine-damage fixes merged from `scoring-fixes`) and its pinned libtaph `c3b3a5d`.
+> Status as of 2026-10-23: checked line by line against DART release/v2.0.0 `344d19f` (the read-prior, null-floor and refine-damage fixes merged from `scoring-fixes`) and its pinned libtaph `c3b3a5d`; the chance-hit rule section is updated for `615fe62` (per-bin target-decoy FDR).
 
 ## Damage model
 
@@ -157,7 +157,7 @@ followed by normalization including the null coordinate when present. Current de
 
 ### Chance-hit rule and outputs after the EM
 
-With an uncalibrated null, reject bit `1` comes from `null_p`, the chance that a decoy query gets a best hit in the same aligned-length bin scoring at least as high: $w_b\,(1-\exp(-e^{-z}))$ with $z=(S-\mu_b)/\beta_b$ and $w_b$ the share of submitted decoys whose best hit fell in bin $b$; default threshold 0.05. It flags the read (ambiguous for authentication) but does not change `em_keep` or the EM. See [[Spurious-Hit-Filters]]. With `--em-calib-model`, the call is on the log-likelihood ratio instead: reject at LLR ≤ −5, abstain below 0.5. With damage mapping off and a DETECTED library, `gamma_ancient` is computed after the EM as $\gamma\cdot p_{\mathrm{read}}$ against the fixed weights. `--em-checkpoint`/`--resume` restart from a saved fixed point.
+With an uncalibrated null, each best hit gets `null_p`, the chance that a decoy query gets a best hit in the same aligned-length bin scoring at least as high: $w_b\,(1-\exp(-e^{-z}))$ with $z=(S-\mu_b)/\beta_b$ and $w_b$ the share of submitted decoys whose best hit fell in bin $b$. By default reject bit `1` comes from a per-bin target-decoy FDR: with $Q$ queries searched, $Q\cdot$`null_p` is the expected number of chance best hits at or above score $S$ in the bin; dividing by the reads in the bin at or above $S$ and taking the running minimum from below gives the read's q-value `null_q`, and a read with $q>$ `--null-fdr` (0.05) is flagged. `--null-p-max P` instead flags `null_p > P`. Either rule flags the read (ambiguous for authentication) but does not change `em_keep` or the EM. See [[Spurious-Hit-Filters]]. With `--em-calib-model`, the call is on the log-likelihood ratio instead: reject at LLR ≤ −5, abstain below 0.5. With damage mapping off and a DETECTED library, `gamma_ancient` is computed after the EM as $\gamma\cdot p_{\mathrm{read}}$ against the fixed weights. `--em-checkpoint`/`--resume` restart from a saved fixed point.
 
 ### Damage-aware E-step and the mapping flag
 

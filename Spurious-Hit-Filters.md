@@ -1,6 +1,6 @@
 # Spurious-Hit Filters
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `344d19f` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
 
 These filters describe assignment coverage. They are separate from the EM null model and from protein damage authentication. Neither coverage pattern proves that a hit is true or false.
 
@@ -31,7 +31,7 @@ dart damage-annotate --emi hits.emi --damage-index predictions.agd \
 
 Auto-calibration itself neither guarantees a false-discovery rate nor accounts for every preservation bias.
 
-## Chance-hit rule (`null_p`)
+## Chance-hit rule (`null_q`, `null_p`)
 
 The null model is `hits.emi.null` next to the EMI, written by `hits2emi --decoy-hits`.
 With a decoy null, each read's best hit gets `null_p = w_b · (1 − exp(−exp(−(bits − mu_b)/beta_b)))`:
@@ -39,19 +39,33 @@ With a decoy null, each read's best hit gets `null_p = w_b · (1 − exp(−exp(
 hits, and `w_b` the share of submitted decoys whose best hit landed in that bin. It is the chance
 that a random query produces this outcome at all, not the tail within the bin: decoys that reach a
 long bin are a selected set, so the conditional tail alone would flag good long alignments.
-A read with `null_p > --null-p-max` (default 0.05) gets reject bit `1` and counts as ambiguous:
-it leaves the authentication evidence, including reads with no mismatch that have no table row,
-but stays in the modern-baseline pool, so `q_modern` and the other reads' posteriors do not move.
-A smaller `--null-p-max` flags more reads, not fewer.
+By default the reject rule is a per-bin target-decoy false discovery rate. `Q` is the number of
+queries searched: the record count of `--damage-index` (one record per predicted protein), or
+`--null-queries N` when the searched set differs. `Q · null_p` is the number of chance best hits
+expected at or above a read's score in its bin. Within each bin damage-annotate ranks the reads by
+bit score, divides the expected chance hits at each score by the reads at or above it, and takes
+the running minimum from below. That is the read's q-value, written as `null_q`: the false
+discovery rate of keeping it and every read above it. Every query counts, including those with a
+true hit, so the rule is conservative. `null_q` is `NA` without a hit, in an unfit bin, or under
+`--null-p-max`.
 
-The `null reject:` lines give `S*` per bin, the bit score at which `null_p` reaches the threshold:
-`S* = mu_b + beta_b · (−ln(−ln(1 − p/w_b)))`, `NA` when `w_b ≤ p`. A bin with `NA` never flags. On a
-large protein database most decoy best hits are 7-12 aa long. At the default 0.05 only a bin
-holding more than 5% of the decoys can flag, which is usually the 10-12 aa bin alone, where reads
-below about the decoys' typical best score are flagged; 0.01 also reaches the 7-9 aa bin and 0.001
-every bin up to 24 aa. With short peptides the flagged share grows quickly as the threshold drops,
-so read the lines before trusting a run, and record the decoy count (`--decoy-fasta`): without it
-`w_b` is per decoy with a hit, several times larger on a large database.
+A read with `null_q > --null-fdr` (default 0.05) gets reject bit `1` and counts as ambiguous: it
+leaves the authentication evidence, including reads with no mismatch that have no table row, but
+stays in the modern-baseline pool, so `q_modern` and the other reads' posteriors do not move.
+Because `null_q` is in the table, a stricter cutoff is a filter on one run's output.
+
+`--null-p-max P` replaces the FDR with a fixed per-query chance: a read is flagged when
+`null_p > P`. Only a bin holding more than `P` of the decoys can then flag, so on a large database
+0.05 flags nothing; a smaller `P` flags more reads, not fewer. The two options are exclusive.
+Without a damage index or `--null-queries`, damage-annotate cannot count the queries, falls back to
+`null_p > 0.05` and says so.
+
+At the end damage-annotate prints one `null reject:` line per bin. Under the FDR rule it gives the
+reads, the share flagged, `chance` (the chance best hits expected in the bin, `Q · w_b`) and the
+lowest kept bit score (`NA` when nothing in the bin is flagged). Under `--null-p-max` it gives
+`S* = mu_b + beta_b · (−ln(−ln(1 − p/w_b)))`, the score below which the bin flags (`NA` when
+`w_b ≤ p`, so the bin never flags). Record the decoy count (`--decoy-fasta`): without it `w_b` is
+per decoy with a hit, several times larger on a large database.
 
 ## Other filters and presets
 

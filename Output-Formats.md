@@ -1,6 +1,6 @@
 # Output Formats
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `344d19f` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
 
 Column lists below follow the emitted headers. Value interpretation: [[Interpreting Results]].
 
@@ -81,7 +81,7 @@ With EM (the default) these are appended:
 
 ```
 gamma gamma_ancient best_hit em_keep em_keep_threshold em_margin em_ref_neff em_ambiguous
-gamma_null null_p em_reject_reason
+gamma_null null_p null_q em_reject_reason
 ```
 
 `null_p` is `NA` without a decoy null model or when the read's length bin is unfit.
