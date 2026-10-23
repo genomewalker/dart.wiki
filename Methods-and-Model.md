@@ -1,6 +1,6 @@
 # Methods and Model
 
-> Status as of 2026-10-23: checked line by line against DART release/v2.0.0 `750456e` and its pinned libtaph `c3b3a5d`. Three known issues in the scoring code are marked **Known issue** below; they describe what the code does now, not what it should do.
+> Status as of 2026-10-23: checked line by line against DART branch `scoring-fixes` `344d19f` (release/v2.0.0 `750456e` plus the read-prior, null-floor and refine-damage fixes, to be merged) and its pinned libtaph `c3b3a5d`.
 
 ## Damage model
 
@@ -20,11 +20,9 @@ The optional `damage-annotate --refine-damage` performs this weighted ratio upda
 
 $$\widehat d_{\max}=
 \operatorname{clip}_{[0,1]}
-\frac{\sum_r w_r k_r}{\sum_r w_r\sum_{u\in r}\exp(-\lambda d_u)}.$$
+\frac{\sum_r w_r k_r-q_M\sum_r w_r m_r}{0.30\sum_r w_r\sum_{u\in r}\exp(-\lambda d_u)}.$$
 
-$k_r$ counts damage-consistent amino-acid substitutions and the inner sum covers susceptible opportunities. The weight is `gamma_ancient` when that evidence is active, otherwise total `gamma`. The update runs only with EM on. The numerator counts reads that have an AGD `p_read` and at least one opportunity; the denominator's decay sum is filled for every annotated read. Insufficient weighted evidence leaves the previous amplitude unchanged. This is the implemented ratio estimator; it is not the general exact MLE of a heterogeneous Bernoulli likelihood. It does not rewrite the original fqdup sidecar.
-
-**Known issue.** The site scorer below uses $q_A=q_M+0.30\,d_{\max}\bar w$, but this ratio omits the 0.30 amino-acid scale and the $q_M$ baseline, so it estimates roughly $0.30\,d+q_M m/\sum\text{decay}$ rather than the scorer's $d_{\max}$. The consistent form would be $\widehat d=(\sum w k-q_M\sum w m)/(0.30\sum w\,\text{decay})$.
+$k_r$ counts damage-consistent amino-acid substitutions, $m_r$ the susceptible opportunities, and the inner sum their decay. It matches the gamma-weighted expected and observed hits under the site scorer's model $q(u)=q_M+0.30\,d_{\max}e^{-\lambda d_u}$, so the estimate is on the scorer's scale. All three sums run over the same reads: every read with opportunities, reads without a mismatch contributing $k=0$. The weight is `gamma_ancient` when that evidence is active, otherwise total `gamma`. The update runs only with EM on. Insufficient weighted evidence leaves the previous amplitude unchanged. This is a moment estimator, not the exact Bernoulli MLE (which has no closed form here). The amino-acid-observable rate it measures need not equal the terminal nucleotide rate of the profile. It does not rewrite the original fqdup sidecar.
 
 Implementation: `src/main.cpp`, `include/dart/theta_d_coordinator.hpp`, `src/cli/cmd_damage_annotate.cpp`; libtaph `profile_reads` and terminal-decay fitting.
 
@@ -89,16 +87,14 @@ $$\operatorname{logit}P=
 \log BF_{\mathrm{sites}}+
 \log BF_{\mathrm{identity}}.$$
 
-The default read prior is 0.10. The additive model does not make its evidence terms independent by construction.
+The read prior $\pi$ is the library's own $\pi$ (libtaph `pi.point`) when the library's $\pi$ is DETECTED, and 0.10 otherwise; `--prior-ancient` or `--auto-prior-ancient` replace it. The additive model does not make its evidence terms independent by construction.
 
 ### Terminal evidence
 
 $$\log BF_{\mathrm{terminal}}=
 D\left(\operatorname{logit}p_{\mathrm{read}}-\operatorname{logit}\pi_0\right).$$
 
-$D$ is the library detectability score. The implementation uses this term only when $D>0$ and $p_{\mathrm{read}}>0.01$. $\pi_0$ is fixed at 0.10. $p_{\mathrm{read}}$ is libtaph's per-read posterior $\sigma(\ell+\operatorname{logit}\pi_{\mathrm{lib}})$, returned only for libraries whose $\pi$ is DETECTED.
-
-**Known issue.** Because $p_{\mathrm{read}}$ already carries the library prior $\pi_{\mathrm{lib}}$, the term equals $D(\ell+\operatorname{logit}\pi_{\mathrm{lib}}-\operatorname{logit}0.10)$: the library prior enters the Bayes factor, and the read prior $\pi$ is added again in the sum above. The two cancel only when $\pi_{\mathrm{lib}}=0.10$.
+$D$ is the library detectability score. The implementation uses this term only when $D>0$ and $p_{\mathrm{read}}>0.01$. $p_{\mathrm{read}}$ is libtaph's per-read posterior: $\sigma(\ell+\operatorname{logit}\pi_{\mathrm{lib}})$ when the library's $\pi$ is DETECTED, the prior-free $\sigma(\ell)$ otherwise. $\pi_0$ is exactly that prior ($\pi_{\mathrm{lib}}$, else 0.5), so the term is $D\,\ell$, the read's own damage log-likelihood ratio scaled by detectability, and the prior enters the posterior once, through $\operatorname{logit}\pi$.
 
 ### Substitution-site evidence
 
@@ -157,9 +153,7 @@ The M-step uses
 
 $$\phi_j\propto\max\left(\phi_{\min},\alpha_0-1+\sum_i\gamma_{ij}\right),$$
 
-followed by normalization including the null coordinate when present. Current defaults are $\alpha_0=1$ and $\phi_{\min}=10^{-10}$; the null coordinate gets the same $\alpha_0-1=0$ offset and starts at $\phi_{\mathrm{null}}=0.096$. Since $\alpha_0=1$ there is no prior term and the iteration maximises $F$ itself (not a MAP objective). The compact implementation reduces fixed read lanes in deterministic order.
-
-**Known issue.** The CLI sets `alpha_null = 2` with the intent of flooring the null weight, but neither solver it calls (`tape_em_core`, `compact_em_map`) reads it; only the older `squarem_em` does. $\phi_{\mathrm{null}}$ is floored by $\phi_{\min}$ alone.
+followed by normalization including the null coordinate when present. Current defaults are $\alpha_0=1$ and $\phi_{\min}=10^{-10}$. The null coordinate has its own Dirichlet parameter $\alpha_{\mathrm{null}}=2$, so its update is $\phi_{\mathrm{null}}\propto\max(\phi_{\min},\,1+\sum_i\gamma_{i,\mathrm{null}})$ and the null weight cannot collapse to zero; it starts at 0.096. The iteration therefore maximises $F+(\alpha_{\mathrm{null}}-1)\log\phi_{\mathrm{null}}$, a MAP objective in the null coordinate only, and the SQUAREM safeguard and stopping rule use that objective. The compact implementation reduces fixed read lanes in deterministic order.
 
 ### Chance-hit rule and outputs after the EM
 
