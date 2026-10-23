@@ -1,6 +1,6 @@
 # Interpreting Results
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `344d19f` (libtaph `c3b3a5d`): decoy null with the per-read chance rule (`null_p`, default `--null-p-max 0.05`), sidecar version 2.
 
 This page covers read assignment, damage evidence and protein authentication. Schemas: [[Output Formats]]. Flags: [[Command Reference]].
 

@@ -1,6 +1,6 @@
 # Methods and Model
 
-> Status as of 2026-10-23: checked line by line against DART branch `scoring-fixes` `344d19f` (release/v2.0.0 `750456e` plus the read-prior, null-floor and refine-damage fixes, to be merged) and its pinned libtaph `c3b3a5d`.
+> Status as of 2026-10-23: checked line by line against DART release/v2.0.0 `344d19f` (the read-prior, null-floor and refine-damage fixes merged from `scoring-fixes`) and its pinned libtaph `c3b3a5d`.
 
 ## Damage model
 
