@@ -1,6 +1,6 @@
 # Output Formats
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `6ddfa79` (libtaph `c3b3a5d`): EM-weighted protein/gene summaries (`eff_reads`), candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
 
 Column lists below follow the emitted headers. Value interpretation: [[Interpreting Results]].
 
@@ -88,6 +88,14 @@ gamma_null null_p null_q em_reject_reason
 
 ## Gene summary (`--gene-summary`)
 
+Use `eff_reads` for abundance. With EM enabled, each retained read/reference candidate
+contributes its own responsibility (`gamma`) to that reference; `eff_reads` is their sum.
+`n_reads` counts candidate assignments, not a partition of the input reads: a read can
+count on more than one reference. Candidates below the keep threshold or outside the
+retained pool lose their mass; DART does not renormalize the remaining weights.
+`--emit-multimap` changes per-read output, not this summary rule. `--no-em` retains
+best-hit assignment instead.
+
 ```
 target_id n_reads eff_reads n_damage_reads eff_damage_reads n_ancient n_modern n_undetermined
 ancient_frac ci_low ci_high mean_posterior mean_identity breadth abundance depth_std
@@ -110,6 +118,11 @@ Columns in emitted order, grouped below:
 | Oxidative / other damage | `ox_hits ox_total p_ox_protein any_damage_pass ox_detected ox_rate_terminal depurination_detected purine_enrich_5p purine_enrich_3p` |
 | Filters | `pass_mapping_filter filter_fail max_ni_frac n_informative_reads` |
 | Authentication | `p_protein_damaged p_protein_damaged_band_low p_protein_damaged_band_high protein_damage_prior library_damage_state protein_auth_tier auth_binom_k auth_binom_n auth_binom_logLR auth_binom_p_ancient auth_binom_pvalue auth_binom_call` |
+
+The same abundance rule applies here: use `eff_reads` (or `assign_eff_reads`), not
+`n_reads`, when comparing protein support. Damage evidence is also weighted by the
+candidate's own `gamma`; the `auth_binom_k` and `auth_binom_n` columns remain integer
+counts of eligible observations, not weighted abundance.
 
 ## `.dcx` interchange (`damage-annotate --dcx`)
 

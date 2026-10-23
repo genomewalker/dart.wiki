@@ -1,6 +1,6 @@
 # Interpreting Results
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `6ddfa79` (libtaph `c3b3a5d`): EM-weighted protein/gene summaries (`eff_reads`), candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
 
 This page covers read assignment, damage evidence and protein authentication. Schemas: [[Output Formats]]. Flags: [[Command Reference]].
 
@@ -35,6 +35,15 @@ Without a loaded null or calibration model, explicit `--no-null` runs have no nu
 cannot fire (`cmd_damage_annotate.cpp`), so reads from proteins absent from the database can be force-mapped to a homolog. The same holds for
 a `<emi>.null` in which no bin is fitted (the stderr `Null model:` line says `0 own, 0 pooled, 6 unfit of 6 bins`). Use the decoy null (`hits2emi --decoy-hits`,
 `dart null`) or a calibration model when absent-source reads are part of the intended analysis.
+
+**Abundance is soft credit.** With EM enabled, protein and gene summaries credit each
+retained candidate to its own reference, weighted by that candidate's `gamma`. Use
+`eff_reads` for abundance. `n_reads` counts assignments and can sum to more than the
+number of input reads. Retained weights are not renormalized after candidate filtering,
+so total effective mass can be lower than the input read count. This applies whether
+or not `--emit-multimap` is requested; that flag controls per-read output. Library-wide
+damage statistics still use one best-hit alignment per read. `--no-em` keeps best-hit
+assignment.
 
 ## 2. Per-read damage evidence
 

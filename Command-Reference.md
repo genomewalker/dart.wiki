@@ -1,6 +1,6 @@
 # Command Reference
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
+> Status as of 2026-10-23: checked against DART release/v2.0.0 `6ddfa79` (libtaph `c3b3a5d`): EM-weighted protein/gene summaries (`eff_reads`), candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
 
 EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
@@ -255,8 +255,8 @@ Column meanings for every output are in [[Interpreting Results]].
 | `--dcx FILE` | Columnar `.dcx` output (grain A/B); replaces `--sites` + `-o` + `--protein-summary`. Requires EM. |
 | `--library-label STR` | Library id stamped into the `.dcx` (default: `--dcx` basename) |
 | `--sites FILE` | Per-site damage calls |
-| `--emit-multimap` | `.dcx` soft multimapping: emit the top EM candidates per read instead of only the best |
-| `--multimap-k N` / `--multimap-floor F` | Candidates kept per read (`5`) / minimum `gamma` (`0.05`) |
+| `--emit-multimap` | Emit the top EM candidates per read in the per-read outputs; protein and gene summaries already use candidate-weighted EM credit without this flag |
+| `--multimap-k N` / `--multimap-floor F` | Retained EM candidate pool per read (`5`) / minimum `gamma` (`0.05`); these limits also affect summary credit without `--emit-multimap` |
 | `-t, --threads N`, `-v` | Threads, verbose log |
 
 ### EM
