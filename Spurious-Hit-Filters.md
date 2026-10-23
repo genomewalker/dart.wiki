@@ -1,183 +1,68 @@
 # Spurious-Hit Filters
 
-Two optional filters reject proteins whose read-coverage pattern is inconsistent with random fragmentation of a real gene. Both default to 0 (off).
+> Status as of 2026-10-23: checked against DART branch `null-model` (per-read null chance rule, default `--null-p-max 0.05`, sidecar version 2), to be merged into release/v2.0.0.
 
-- [`--min-positional-score`](#positional-score----min-positional-score) — reads clustered at one spot on the protein
-- [`--min-terminal-ratio`](#terminal-ratio----min-terminal-ratio) — reads avoiding one or both ends of the protein
-- [`--auto-calibrate-spurious`](#auto-calibration----auto-calibrate-spurious) — derive both thresholds from the data automatically
+These filters describe assignment coverage. They are separate from the EM null model and from protein damage authentication. Neither coverage pattern proves that a hit is true or false.
 
----
+## Positional score
 
-## Positional score (`--min-positional-score`)
+`--min-positional-score` defaults to 0 (off). The score is:
 
-When many reads align to a short conserved sequence motif rather than a full gene, they all pile up at the same position on the reference protein. The positional score detects this by measuring how spread out read start positions are:
-
-$$s_{\mathrm{pos}} = \sqrt{d_{\mathrm{uniq}} \cdot w_{\mathrm{span}}}$$
-
-$$d_{\mathrm{uniq}} = \frac{|\mathcal{S}|}{\min(n,\; L)} \qquad w_{\mathrm{span}} = \frac{p_{\max} - p_{\min} + 1}{L}$$
-
-$|\mathcal{S}|$ is the number of distinct alignment start positions, $n$ is the read count, $L$ is the reference protein length in amino acids, and $p_{\max}, p_{\min}$ are the outermost and innermost observed start positions. $d_{\mathrm{uniq}}$ measures how many distinct start positions are used relative to the maximum possible. $w_{\mathrm{span}}$ measures how far apart the outermost starts are relative to the protein length. The geometric mean requires **both** to be simultaneously high.
-
-```
-  reference protein (100 aa)
-  |<-------- 0-50 aa -------->|<-------- 50-100 aa ------->|
-
-Spurious (conserved motif hit) — reads cluster at a single locus:
-
-  coverage
-  12 |          ##
-  10 |         ####
-   8 |        ######
-   6 |       ########
-   4 |      ##########
-   2 |     ############
-     |---+------+------+------+-
-     0  10     40     70    100
-
-  w_span = 0.14,  d_uniq = 0.46,  s_pos = 0.25   FAIL
-
-Authentic (real gene) — reads start across the full length:
-
-  coverage
-   8 | ## #  # ## # ## #  ##  #  ## #
-   6 | ## ## # ## # ## ## ##  ## ## #
-   4 | ## ## ### ## ### ### # ## ###
-   2 | #### ##### #### #### #### ###
-     |---+------+------+------+-
-     0  10     40     70    100
-
-  w_span = 0.98,  d_uniq = 1.00,  s_pos = 0.99   PASS
+```text
+positional_score = sqrt(start_diversity * start_span)
 ```
 
-**aDNA robustness: high.** The positional score measures read start diversity, not depth, and is unaffected by damage or differential preservation. It is the preferred filter for ancient DNA.
+The accumulators measure distinct start positions or start pairs and their span relative to reference length. Concentrated starts lower the score. The assigned-read and protein accumulators use different start keys, so their counts need not be identical.
 
----
+## Terminal-to-middle coverage
 
-## Terminal ratio (`--min-terminal-ratio`)
+`--min-terminal-ratio` defaults to 0 (off). The ratio compares coverage at both ends of a reference with its middle, using the smaller terminal mean and a read-length geometry correction. A low value can reflect an internal-domain match, but incomplete sampling or nonuniform biological coverage can also produce it. It is not an assay of damage at read termini.
 
-A conserved internal domain attracts reads that align only to the middle of a reference protein, leaving the terminal regions uncovered. The terminal ratio compares mean coverage depth in the outermost 10% of the protein at each end against the interior:
+## Auto-calibration
 
-$$\rho = \frac{\min(\bar{c}_{\mathrm{left}},\; \bar{c}_{\mathrm{right}})}{\bar{c}_{\mathrm{mid}}}$$
+`--auto-calibrate-spurious` considers references with at least 10 assigned reads and three distinct starts. It changes thresholds only when at least 100 references qualify. It uses the index `n / 20` of each sorted score list, and floors the inferred terminal ratio at 0.20. It raises the positional threshold only if the inferred value exceeds the configured value.
 
-where the terminal zone width is $e = \mathrm{clamp}(\lfloor L/10 \rfloor,\; 1,\; \lfloor L/2 \rfloor)$ residues at each end. Using the **minimum** of the two terminal means catches one-sided domain hits: if reads cover only the N-terminal half, $\bar{c}_{\mathrm{right}} \approx 0$ so $\rho \approx 0$ regardless of left-end coverage.
-
-The raw ratio is **normalised** by the theoretically expected ratio for a real gene given mean read alignment length $R$. Without this, short reads (15–50 aa) systematically under-cover terminal positions, making the raw ratio 0.5–0.7 even for authentic genes. After normalisation, $\rho \approx 1.0$ for real genes regardless of protein or read length, and $\rho \ll 1$ for any hit that leaves one or both ends uncovered.
-
-```
-  reference protein (100 aa)
-  |<- 10aa ->|<-------------- middle (80 aa) -------------->|<- 10aa ->|
-
-Case 1 — interior domain hit (conserved internal domain, ends uncovered):
-
-  coverage
-  12 |           ## # ##  # ## ##  ### ## # ##  # ##
-  10 |          #### ##  ## ## ###  ### ## # ##  ####
-   8 |          #####################################
-   6 |          #####################################
-   4 |          ######################################
-     |---+------+-------------------------------+------+-
-     0  10     20                              80     100
-
-  left ~ 0   right ~ 0   c_mid ~ 8.4   rho_norm ~ 0.04   FAIL
-
-Case 2 — N-terminal domain hit (left end covered, right end bare):
-
-  coverage
-  12 | ## # ## #
-  10 | #### ## ##
-   8 | ##########
-   6 | ###########
-   4 | ############
-     |---+------+-------------------------------+------+-
-     0  10     20                              80     100
-
-  left ~ 8.6   right ~ 0   c_mid ~ 1.4   rho_norm ~ 0.02   FAIL
-
-Case 3 — C-terminal domain hit (right end covered, left end bare):
-
-  coverage
-  12 |                                       # ## ## #
-  10 |                                      ## ## ## ##
-   8 |                                      ##########
-   6 |                                     ###########
-   4 |                                     ############
-     |---+------+-------------------------------+------+-
-     0  10     20                              80     100
-
-  left ~ 0   right ~ 8.2   c_mid ~ 1.4   rho_norm ~ 0.02   FAIL
-
-Case 4 — authentic gene (reads spread across full length):
-
-  coverage
-  12 | # #  ##  # ## # #  ## ##  # # ##  # ## # # ##  # #
-  10 | # ## ##  # ## # ## ## ## ## # ##  # ## # # ## ## ##
-   8 | # ## ## ## ## # ## ## ## ## # ### # ## ### ## ## ##
-   6 | ### ## ## ## ## ## ## ## ## ### ## # ## ### ## ## ##
-     |---+------+-------------------------------+------+-
-     0  10     20                              80     100
-
-  left ~ 7.4   right ~ 6.8   c_mid ~ 9.6   rho_norm ~ 0.78   PASS
-```
-
-**aDNA robustness: moderate.** The normalisation corrects for read-length geometry but cannot correct for **differential preservation**:
-
-- AT-rich genomic regions degrade faster, so terminal codons may have fewer reads — not because the hit is spurious, but because that region survived poorly.
-- Very short aDNA reads (30–60 bp) leave more reads entirely interior, depressing the normalised ratio even for real full-length genes.
-- Adapter ligation artefacts create systematic biases at read termini.
-
-As a result, `--auto-calibrate-spurious` can derive a terminal ratio threshold that rejects real ancient genes in highly degraded or AT-rich samples. See [recommendations below](#recommendations-for-adna).
-
----
-
-## Auto-calibration (`--auto-calibrate-spurious`)
-
-Instead of setting thresholds manually, `--auto-calibrate-spurious` derives them empirically from the data itself:
-
-1. Collect all well-supported proteins (≥10 reads, ≥3 distinct alignment start positions).
-2. Compute the positional score and normalised terminal ratio for each.
-3. Set each threshold to the **5th percentile** of the observed distribution.
-4. Apply a floor of **0.20** to the terminal ratio threshold (prevents collapse to near zero).
-
-Because the calibration uses proteins from the same sample, it automatically adapts to sample-specific properties — fragment length distribution, sequencing depth, and database composition.
-
-**Important:** `--auto-calibrate-spurious` calibrates **both** thresholds. If you explicitly pass `--min-terminal-ratio 0`, auto-calibration will **not** override it — the explicit value is preserved. This allows you to auto-calibrate the positional score only:
+An explicit `--min-terminal-ratio` is preserved, including zero. For example, this calibrates the positional score while disabling the terminal ratio filter:
 
 ```bash
-dart damage-annotate --emi hits.emi \
-    --auto-calibrate-spurious \
-    --min-terminal-ratio 0        # disables terminal filter; positional score still auto-calibrated
+dart damage-annotate --emi hits.emi --damage-index predictions.agd \
+  --auto-calibrate-spurious --min-terminal-ratio 0 -o annotated.tsv
 ```
 
----
+The null model is `hits.emi.null` next to the EMI, written by `hits2emi --decoy-hits`. Auto-calibration itself neither guarantees a false-discovery rate nor accounts for every preservation bias.
 
-## Recommendations for aDNA
+## Chance-hit rule (`null_p`)
 
-| Scenario | Recommendation |
-|----------|----------------|
-| General aDNA (moderate degradation) | `--auto-calibrate-spurious` — safe, adapts to your sample |
-| Highly degraded (d_max > 30%) | `--auto-calibrate-spurious --min-terminal-ratio 0` — auto-calibrate positional score only |
-| AT-rich community (e.g. many Firmicutes) | Same as above — AT-rich genomes degrade asymmetrically; terminal ratio is unreliable |
-| Modern DNA or low damage | Both filters are reliable; `--auto-calibrate-spurious` or `--preset strict` work well |
-| Uncertain | `--preset loose --auto-calibrate-spurious` — terminal ratio disabled, positional score auto-calibrated |
+With a decoy null, each read's best hit gets `null_p = w_b · (1 − exp(−exp(−(bits − mu_b)/beta_b)))`:
+`b` is the aligned-length bin of the best hit, `mu_b` and `beta_b` the bin's Gumbel fit to decoy best
+hits, and `w_b` the share of submitted decoys whose best hit landed in that bin. It is the chance
+that a random query produces this outcome at all, not the tail within the bin: decoys that reach a
+long bin are a selected set, so the conditional tail alone would flag good long alignments.
+A read with `null_p > --null-p-max` (default 0.05) gets reject bit `1` and counts as ambiguous:
+it leaves the authentication evidence, including reads with no mismatch that have no table row,
+but stays in the modern-baseline pool, so `q_modern` and the other reads' posteriors do not move.
+A smaller `--null-p-max` flags more reads, not fewer.
 
-The positional score has no dependence on depth or preservation, making it inherently more robust for aDNA. When in doubt, rely on it alone.
+The `null reject:` lines give `S*` per bin, the bit score at which `null_p` reaches the threshold:
+`S* = mu_b + beta_b · (−ln(−ln(1 − p/w_b)))`, `NA` when `w_b ≤ p`. A bin with `NA` never flags. On a
+large protein database most decoy best hits are 7-12 aa long. At the default 0.05 only a bin
+holding more than 5% of the decoys can flag, which is usually the 10-12 aa bin alone, where reads
+below about the decoys' typical best score are flagged; 0.01 also reaches the 7-9 aa bin and 0.001
+every bin up to 24 aa. With short peptides the flagged share grows quickly as the threshold drops,
+so read the lines before trusting a run, and record the decoy count (`--decoy-fasta`): without it
+`w_b` is per decoy with a hit, several times larger on a large database.
 
----
+## Other filters and presets
 
-## Presets
+| Setting | Default |
+|---|---:|
+| Minimum reads | 3 |
+| Minimum breadth | 0.10 |
+| Minimum depth | 0.5 |
+| Minimum distinct starts, checked when n_reads >=3 | 2 |
+| Minimum informative reads | 3 |
+| Maximum single-molecule evidence fraction | 0.5 |
 
-| Preset | min-reads | min-breadth | min-depth | auto-calibrate-spurious | min-terminal-ratio |
-|--------|-----------|-------------|-----------|-------------------------|--------------------|
-| `--preset loose` | 1 | 0 | 0 | no | 0 |
-| `--preset strict` | 5 | 0.20 | 1.0 | yes | (auto-calibrated) |
+DART 2.0 removed `--preset`. To get the old settings, pass the flags yourself. Loose (exploratory, not an authentication verdict): `--min-reads 1 --min-breadth 0 --min-depth 0 --min-damage-sites 1 --min-informative-reads 1 --max-single-molecule-frac 1 --min-distinct-starts 0`. Strict: `--min-reads 5 --min-breadth 0.2 --min-depth 1.0 --min-damage-sites 5 --auto-calibrate-spurious`.
 
----
-
-## Filter comparison
-
-| Filter | Detects | Spurious pattern | aDNA robustness |
-|--------|---------|------------------|-----------------|
-| `--min-positional-score` | Reads clustered at one spot | Short conserved motif hit | **High** — read start diversity, not depth |
-| `--min-terminal-ratio` | Reads avoiding one or both ends | Interior conserved domain | **Moderate** — depth-based; vulnerable to differential preservation |
-
-The two filters are complementary: the positional score catches any pileup at a single location; the terminal ratio catches hits that leave at least one end uncovered. For aDNA, the positional score alone is often sufficient.
+A protein can retain its secondary damage probability while failing the filters; inspect `pass_mapping_filter`, `filter_fail` and `protein_auth_tier`. Low coverage is not evidence of modern origin. Choose filters from the intended analysis and evaluate their effect rather than selecting them by a damage-percentage or taxonomic shortcut.

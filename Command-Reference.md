@@ -1,8 +1,8 @@
 # Command Reference
 
-> **Status as of 2026-10-17** (DART `main` after v1.1.0, commit eb64e70). Covers every registered
-> subcommand. EMI files are **v7** throughout; `damage-annotate` and `ref-stats` read nothing else.
-> `dart <command> --help` prints the built-in help.
+> Status as of 2026-10-23: checked against DART branch `null-model` (per-read null chance rule, default `--null-p-max 0.05`, sidecar version 2), to be merged into release/v2.0.0.
+
+EMI is v7. Parser behavior is authoritative when built-in help is stale; the current help still advertises removed EM modes (see below).
 
 `dart --help` lists the commands:
 
@@ -31,9 +31,9 @@
 
 ```
 reads.fq.gz
-  ├─ dart predict           → predictions.gff, proteins.faa, predictions.agd
-  ├─ mmseqs easy-search     → hits.tsv          (16-column format, see hits2emi)
-  ├─ dart hits2emi          → hits.emi          (EMI v7)
+  ├─ dart predict           → predictions.gff, proteins.faa, predictions.agd (+ proteins.decoy.faa with --decoy-every)
+  ├─ mmseqs easy-search     → hits.tsv, decoy_hits.tsv  (16-column format, see hits2emi)
+  ├─ dart hits2emi          → hits.emi (EMI v7), hits.emi.null (null model from the decoy hits)
   ├─ dart damage-annotate   → annotated.tsv, gene_summary.tsv, protein_summary.tsv, ...
   └─ dart ref-stats         → <sample>.cov.tsv  (optional per-reference coverage)
 ```
@@ -57,21 +57,22 @@ Gene prediction from FASTQ/FASTA reads with damage-aware frame selection.
 
 ```bash
 dart predict -i reads.fq.gz -o predictions.gff --fasta-aa proteins.faa \
-    --damage-index predictions.agd --library-profile lib.json -t 16
+    --damage-index predictions.agd --library-profile library.tdm1 -t 16
 ```
 
-**Required choice — damage profile source.** `predict` refuses to run without one of:
+**Damage profile source.** With damage detection enabled, `predict` requires one of:
 
 | Flag | Use |
 |------|-----|
-| `--library-profile FILE` | Production: the library-level damage summary sidecar (binary, magic `TDM1`) that **fqdup** writes at merge/profile time. Its `d_max`, `lambda` and damaged-fraction prior become the authoritative damage gate. |
+| `--library-profile FILE` | Production: the library-level damage summary sidecar (binary, magic `TDM1`) that fqdup writes at merge/profile time. Its `d_max`, `lambda` and damaged-fraction prior become the authoritative damage gate. |
 | `--allow-self-profile` | Standalone runs: estimate the profile from `-i` itself. Self-profiling is unreliable on deduplicated libraries, which is why it is opt-in. |
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `-i, --input FILE` | required | Reads (FASTA/FASTQ, `.gz` supported) |
 | `-o, --output FILE` | `predictions.gff` | GFF3 output |
-| `--fasta-aa FILE` | — | Observed protein FASTA (stops as `*`); the search input |
+| `--fasta-aa FILE` | — | Observed protein FASTA (stops as `*`); the search input. With `--decoy-every` also the decoy file: `.decoy` inserted before the extension (`proteins.decoy.faa`, `proteins.decoy.faa.gz`) |
+| `--decoy-every N` | off (`0`) | With `--fasta-aa`: the reversed proteins of every N-th input read go to the decoy file with the id prefix `DECOY_`; search it with the real search's options for `hits2emi --decoy-hits`. 10 is a good value; one null per database and search configuration is enough for a study, so most predict runs need no decoys |
 | `--fasta-aa-masked FILE` | — | Search-optimised proteins: terminal damage stops as `X` |
 | `--fasta-nt FILE` | — | Nucleotide FASTA |
 | `--fasta-nt-corrected FILE` | — | Damage-corrected nucleotide FASTA |
@@ -96,17 +97,43 @@ ORF ids are `<read>_<strand>_<frame>_<ordinal>`; the ordinal makes every ORF of 
 
 ## `dart profile`
 
-Reference-free damage profiling only (alias `dart damage`). Writes a JSON profile.
+Reference-free damage profiling (alias `dart damage`). It runs the libtaph library profiler,
+the same code as `fqdup profile`, so both tools write byte-identical outputs for the same reads and
+options. Profile the merged reads before deduplication.
 
 ```bash
-dart profile reads.fq.gz -o profile.json [--library-type ds|ss|auto] [-d gtdb] [-t N] [-v]
+dart profile -i merged.fq.gz -o profile.json --damage-summary library.tdmg -t 16
+dart profile -1 R1.fq.gz -2 R2.fq.gz -o profile.json      # paired raw reads
 ```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `-i, --input FILE` (or the first positional argument) | — | Single-end or merged FASTQ, plain or gzipped |
+| `-1 FILE -2 FILE` | — | Paired raw reads: R1 gives 5′ counts, R2 3′ counts. Can be combined with `-i` |
+| `-o, --json FILE` | — | Damage profile JSON (the libtaph schema; see [[Output Formats]]) |
+| `--json-level LEVEL` | `standard` | `summary`, `standard` or `full` |
+| `--damage-summary FILE` | — | Library profile sidecar (`.tdmg`) for `predict --library-profile` |
+| `--tsv FILE` | — | Per-position table |
+| `--count-table-json FILE` | — | Stop-channel count tables (JSONL) |
+| `--html FILE` | — | Interactive report |
+| `-t, --threads N` | all cores | Worker threads. Output does not depend on it |
+| `--library-type auto\|ds\|ss` | `auto` | Library type |
+| `--length-bins SPEC` | `auto` | Length-stratified damage: `auto`, `off`, `N` or `e1,e2,...` |
+| `--min-length N`, `--max-length N` | off | Length filters; below 30, `--min-length` also scores 16–29 bp reads |
+| `--adapter-scan-reads N` | `1000000` | Reads scanned for adapter stubs (`0` = all) |
+| `--mask-threshold F` | `0.05` | Damage mask cutoff |
+| `--subst-in FILE[,FILE]` | — | fqdup merge `.bsubst` files |
+| `--no-oxog` | off | Skip the 8-oxoG channels |
+
+DART 2.0 replaced the old `dart profile` output: `--domain` and `-v` were removed, and the JSON
+now has the libtaph layout (`identity`, `qc`, `library_call`, `channels`, `characterization`,
+`diagnostics`).
 
 ---
 
 ## `dart hits2emi`
 
-Converts an MMseqs2 16-column TSV into an **EMI v7** index.
+Converts an MMseqs2 16-column TSV into an EMI v7 index.
 
 ```bash
 dart hits2emi -i hits.tsv[.gz] -o hits.emi --damage-index predictions.agd -t 16
@@ -124,15 +151,18 @@ query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,
 | `-o, --output FILE` | required | Output EMI v7 |
 | `--damage-index FILE` | — | `.agd` from `predict`: embeds per-read damage scores and alignment damage likelihoods; `d_max`/`lambda` are taken from it unless set |
 | `--d-max F`, `--lambda F` | AGD / `0.3` | Damage parameters stored in the header |
+| `--decoy-hits FILE` | — | Hits of the decoy peptides `predict` wrote (`.tsv` or `.tsv.gz`): per decoy query the best bit score and its aligned length fit a Gumbel per length bin, written to `--null-out`. Rows whose query id lacks `DECOY_` are still taken as decoys when no row has it; the count taken is printed |
+| `--decoy-fasta FILE` | — | The decoy FASTA that was searched (plain or `.gz`); its record count is stored as the decoys submitted, the denominator of `null_p` |
+| `--decoys-submitted N` | — | Decoys submitted to the search; wins over `--decoy-fasta`. Without either the sidecar records the count as unknown |
+| `--null-out FILE` | `<output>.null` | Where the null sidecar goes; `damage-annotate` looks for `<emi>.null` |
+| `--db-label STR` | — | Database label recorded in the sidecar |
 | `-t, --threads N` | all | Threads |
 | `-m, --memory SIZE` | 10% of RAM | Budget for the TSV parse only (`K/M/G/T`, e.g. `4G`); it does not cap the v7 encode |
 | `--streaming` | — | Force bounded-memory parsing (again the parse only) |
 | `-v` | — | Verbose |
 
 The parse writes a temporary `<out>.v6.tmp` next to the output, which is re-encoded as v7 and
-removed. The v7 step holds every row in memory, about 450 bytes per hit (1 GB for 2.2 M hits), so
-a billion-hit search would need hundreds of GB whatever `--memory` says. Use `hits2emi-stream` for
-large libraries.
+removed. The v7 step materializes rows and alignment strings for sorting; neither `--memory` nor `--streaming` caps that allocation. Use `hits2emi-stream` for MMseqs2 database inputs.
 `aln_len` is stored as `max(q span, t span) + 1`, the same as `hits2emi-stream`.
 
 ---
@@ -140,7 +170,7 @@ large libraries.
 ## `dart hits2emi-stream`
 
 Streams one or more MMseqs2 `(queryDB, resultDB)` pairs that share one target DB into a single
-EMI v7, without converting to TSV. Peak memory does not grow with the number of hits.
+EMI v7, without converting to TSV. Alignment payloads stream through a bounded reorder window; metadata still grows with distinct reads and references.
 
 ```bash
 dart hits2emi-stream <targetDB> <out.emi> <threads> <manifest> [d_max=0.0] [lambda=0.3] [ring=0]
@@ -154,11 +184,14 @@ dart hits2emi-stream <targetDB> <out.emi> <threads> <manifest> [d_max=0.0] [lamb
 Arguments are positional; `--help` prints the usage (running it without arguments prints the usage
 line and exits 2).
 
+The stream writer takes no decoy hits. Fit the null for its EMI with `dart null -o out.emi.null decoy_hits.tsv`
+(section `dart null`); `damage-annotate` then finds `out.emi.null` next to the EMI.
+
 ---
 
 ## `dart emi-merge`
 
-Unions several resolved EMI v7 files over the **same reads** (one per target database) into one EMI
+Unions several resolved EMI v7 files over the same reads (one per target database) into one EMI
 for joint EM.
 
 ```bash
@@ -191,8 +224,11 @@ EM read-to-reference assignment, per-read damage scoring and per-protein authent
 ```bash
 dart damage-annotate --emi hits.emi --damage-index predictions.agd \
     -o annotated.tsv --gene-summary gene_summary.tsv --protein-summary protein_summary.tsv \
-    --em-null-model null.tsv --em-tape-dir /local/nvme/emtape -t 16
+    -t 16
 ```
+
+With `hits.emi.null` next to the EMI (from `hits2emi --decoy-hits`) nothing else is needed; the
+stderr line `Null model: ... (sidecar next to the EMI, k/6 bins fitted)` says which file was used.
 
 Column meanings for every output are in [[Interpreting Results]].
 
@@ -200,77 +236,83 @@ Column meanings for every output are in [[Interpreting Results]].
 
 | Requirement | Flags |
 |-------------|-------|
-| **Null model.** EM refuses to run without one, because a flat targeted database can force-map reads from absent proteins onto their nearest homolog. | `--em-null-model FILE` (fit one with `--fit-null-from decoy_hits.tsv --null-out null.tsv`), or `--no-null` to accept the risk explicitly |
-| **EM tape directory**, when EM runs on the streaming tape path: EM on (the default) with no `--em-null-model`, no `--em-calib-model`, no `--em-audit` and no `--em-use-damage-mapping` (`--no-null` runs therefore need it). The other configurations run EM in memory and need no tape. | `--em-tape-dir DIR` or `DART_EM_TAPE_DIR` (the flag wins). For production use fast node-local NVMe, not `/tmp` and not NFS; tmpfs does not support `O_DIRECT` at all. Small runs (the tutorial) work on ordinary disk. The run creates and removes a unique subdirectory. |
+| **Null choice**, when EM is on. Without a null, absent-source reads can be assigned to a homolog. | In order: `--em-calib-model FILE` (includes a null), `--em-null-model FILE`, `<emi>.null` next to the input EMI (written by `hits2emi --decoy-hits` or `dart null`), or explicit `--no-null`. |
+| **EM tape directory**, when EM runs on the streaming tape path: EM on (the default) with no `--em-calib-model` and no `--em-use-damage-mapping`, with or without a null model (the null adds one double per read to the tape path). Only the calibrated and damage-in-mapping configurations run EM in memory and need no tape. | `--em-tape-dir DIR` or `DART_EM_TAPE_DIR` (the flag wins). Use node-local disk supporting `O_DIRECT`; filesystem support depends on the mount, not the directory name. The run creates and removes a unique subdirectory. |
+
+`dart damage-annotate --help` lists the options most runs need. `--help-all` lists every supported option. The tables below follow `--help-all`.
 
 ### Input / output
 
 | Flag | Description |
 |------|-------------|
 | `--emi, -i FILE` | EMI v7 (required) |
-| `--damage-index FILE` | `.agd` from `predict` (per-read `p_read`, synonymous damage) |
+| `--damage-index FILE` | `.agd` from `predict` (per-read `p_damaged`, library damage parameters and library type) |
+| `--library-type ss\|ds\|auto` | Default `auto`: use the type stored in the damage index, and guess from the 3′/5′ damage ratio only when the index says unknown |
 | `-o FILE` | Per-read TSV (default: stdout) |
+| `--protein-summary FILE` | Per-protein damage and authentication |
 | `--gene-summary FILE` | Per-gene statistics |
-| `--protein-summary FILE` | Per-protein damage + authentication |
-| `--protein-filtered FILE` | Per-protein subset passing the filters |
-| `--combined-output FILE` | Per-target protein + gene summary |
-| `--blast8-unique FILE` | BLAST8-like hits for unique mappers |
-| `--sites FILE` | Per-site damage calls |
-| `--corrected FILE` | Reference-guided corrected proteins (FASTA) |
-| `--dcx FILE` | Columnar `.dcx` interchange (grain A/B); replaces `--sites` + `-o` + `--protein-summary`. Requires EM. |
+| `--dcx FILE` | Columnar `.dcx` output (grain A/B); replaces `--sites` + `-o` + `--protein-summary`. Requires EM. |
 | `--library-label STR` | Library id stamped into the `.dcx` (default: `--dcx` basename) |
-| `--emit-multimap` | `.dcx` soft multi-mapping: emit the top-K EM candidates per read instead of only the best |
+| `--sites FILE` | Per-site damage calls |
+| `--emit-multimap` | `.dcx` soft multimapping: emit the top EM candidates per read instead of only the best |
 | `--multimap-k N` / `--multimap-floor F` | Candidates kept per read (`5`) / minimum `gamma` (`0.05`) |
-| `--analysis-prefix STR` | Writes `<STR>.reads.tsv`, `.protein.tsv`, `.blast8.unique.tsv`, `.categories.tsv` (with `--map`) |
-| `--analysis-proteins/-blast8/-categories FILE` | Individual analysis outputs |
+| `-t, --threads N`, `-v` | Threads, verbose log |
 
-### EM reassignment
+### EM
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--no-em` | — | Best hit only |
-| `--em-iters N` | `100` | Max iterations |
-| `--em-lambda F` | `ln 2 ≈ 0.693` | Bit-score temperature (bits → nats). |
-| `--em-tol F` | `1e-4` | Convergence tolerance |
+| `--no-em` | — | Use the best hit of each read, no EM |
+| `--em-use-damage-mapping` | off | Let the damage likelihoods take part in the mapping (π and `gamma_ancient` are fitted with the weights). Off: the mapping uses alignment scores only, and `gamma_ancient` is computed afterwards as `gamma` × the read's `p_damaged` from the damage index. That happens only when the damage index reports the library as π DETECTED; otherwise `gamma_ancient` is left empty |
 | `--em-min-prob F` | `1e-6` | Minimum `gamma` to keep an assignment |
-| `--em-min-margin F` | `0.5` | Minimum top1 − top2 `gamma` for a read to count as damage/auth evidence |
-| `--em-max-neff F` | `2.0` | Maximum effective references per read for damage/auth evidence |
-| `--em-use-damage-mapping` | off | Let damage likelihoods influence the mapping (off: mapping is damage-free; `gamma_ancient` is still computed afterwards) |
-| `--em-streaming`, `-m/--em-max-memory MB` | off / `4096` | Low-memory EM; auto-switches when the estimate exceeds the limit |
 | `--em-tape-dir DIR` | `DART_EM_TAPE_DIR` | See required choices |
 | `--em-checkpoint FILE`, `--resume` | `<tape dir>/dart_emtape_<pid>.ckpt` | Checkpoint EM iterations; resume when the fingerprint matches |
-| `--em-calib-model FILE` | — | Coherent-LR calibration from `fit-calib` (`f_true` + `f_0`) |
-| `--em-calib-temperature F` | `1.0` | Misspecification correction for the calibration |
+
+The EM uses fixed settings: at most 100 iterations, tolerance 1e-4, bit-score temperature ln 2. A read counts as damage and authentication evidence only when its top-two `gamma` margin is at least 0.5 and it has at most 2 effective references.
 
 ### Null model (spurious short-peptide rejection)
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--em-null-model FILE` | — | Empirical decoy Gumbel sidecar (`bin lo hi mu beta n`) |
-| `--no-null` | — | Run EM without a null model |
-| `--fit-null-from FILE` | — | Fit the null from a 16-column decoy hits TSV, write `--null-out`, exit |
-| `--em-null-tau F` | `0.5` | Reject a read when `gamma_null > tau` |
-| `--em-keep-llr F` | `0.5` | Keep when `log f_true − log f_0 ≥ F` |
-| `--em-reject-llr F` | `-5.0` | Reject when the LLR is ≤ F; in between the read abstains (excluded, not counted as rejected) |
-| `--em-null-fdr F` | off | Solve `tau` for a target FDR (needs a decoy pass) |
-| `--em-audit FILE` | — | Dump every candidate read with its densities and decision |
+| `--em-null-model FILE` | `<emi>.null` when present | Decoy null model: the binary `.null` sidecar (see [[File Formats and Memory]]), or the deprecated `bin lo hi mu beta n` TSV with a warning. The binary model is on the raw bit scale and is scaled by the EM's bit temperature (ln 2) at load |
+| `--em-calib-model FILE` | — | Calibrated true-hit and null densities from `fit-calib` |
+| `--no-null` | — | Run EM without a null model, also when `<emi>.null` exists |
+| `--null-p-max P` | `0.05` | Reject a read (bit `1`) when `null_p`, the chance that a decoy query gets a best hit in the same aligned-length bin scoring at least as high, exceeds `P`. Uncalibrated null only |
+| `--em-null-tau F` | `0.5` | Calibrated null column only (`--em-calib-model`): reject a read when `gamma_null > tau` |
+
+A sidecar in which no bin is fitted (fewer than two decoy queries with hits; a database too small
+for chance hits) is reported as such and runs EM with the null coordinate off, the same as
+`--no-null`. `--fit-null-from` and `--null-out` were removed in 2.0: use `hits2emi --decoy-hits`
+or `dart null`.
+
+The stderr `Null model:` line names the rule and its basis, e.g. `reject null_p > 0.05 per submitted
+decoy` (or `per decoy with a hit` when the sidecar lacks the submitted count). At the end one line
+per bin reports `null reject: bin 10-12 reads=N flagged=K (f%) bits at null_p=0.05: S*`, where `S*`
+is the bit score below which that bin's best hits are flagged (`NA` when the bin's share of decoys
+is at most `--null-p-max`, so it never flags), and a total line counts the flagged reads that have no
+mismatch and therefore no table row.
+
+With `--em-calib-model`, a read is kept when `log f_true − log f_0 ≥ 0.5`, rejected when it is ≤ −5, and abstains in between (excluded, not counted as rejected).
 
 ### Damage model and per-read scoring
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--d-max F`, `--lambda F` | AGD header | Damage parameters |
-| `--max-dist N` | `-1` (off) | Only count sites within N nt of the relevant terminus |
-| `--library-type ss\|ds\|auto` | `auto` | Library type |
-| `--threshold F` | `0.7` | `is_damaged = 1` when `posterior ≥ F` |
-| `--no-identity` | — | Drop identity evidence |
+| `--d-max F`, `--lambda F` | damage index | Damage parameters; needed only without `--damage-index` |
 | `--refine-damage` | off | Re-estimate `d_max` from EM assignments |
 | `--prior-ancient F` / `--auto-prior-ancient` | `0.10` | Prior P(ancient) / estimate it from mean `p_read` |
-| `--min-damage-sites N` | auto | Minimum susceptible positions for site evidence (`max(1, median qlen / 10)`) |
+
+Model parameters. Their defaults set the output columns, so change them only with a reason:
+
+| Flag | Default | Description |
+|------|---------|-------------|
 | `--ancient-threshold F` / `--modern-threshold F` | `0.60` / `0.25` | Posterior cut-offs for the read classes |
 | `--terminal-threshold F` | `0.50` | Minimum `p_read` for terminal evidence |
+| `--min-damage-sites N` | auto | Minimum susceptible positions for site evidence (`max(1, median qlen / 10)`) |
 | `--site-cap F` | `3.0` | Cap on \|logBF\| from site evidence |
 | `--w0 F` | `0.30` | Absence-evidence tempering weight |
+
+`is_damaged` is 1 when `posterior ≥ 0.7`. Identity evidence is always on.
 
 ### Protein authentication (binomial provenance LR)
 
@@ -280,7 +322,7 @@ The primary per-protein ancient call. See [[Interpreting Results]].
 |------|---------|-------------|
 | `--modern-damage-rate F` (`--eps0`) | `0.02` | Damaged-read rate expected for modern DNA (H0) |
 | `--auth-alpha F` | `0.05` | Level for the LR power gate and the ancient call |
-| `--per-read-damage-threshold F` | `0.50` | `p_read` cut-off for counting a read as damaged |
+| `--per-read-damage-threshold F` | `0.50` | Count a read as damaged when `p_read > F` (strict inequality) |
 | `--min-informative-reads N` | `3` | Minimum informative reads per protein |
 | `--max-single-molecule-frac F` | `0.5` | Fail proteins whose evidence sits mostly on one molecule |
 
@@ -294,32 +336,30 @@ The primary per-protein ancient call. See [[Interpreting Results]].
 | `--min-distinct-starts N` | `2` | Minimum distinct start positions when `n_reads ≥ 3` |
 | `--min-positional-score F` | `0` | Read-start diversity score (0–1) |
 | `--min-terminal-ratio F` | `0` | Terminal / middle coverage ratio |
-| `--auto-calibrate-spurious` | off | Derive both from the 5th percentile of well-supported proteins (recommended for aDNA); see [[Spurious-Hit-Filters]] |
-| `--preset loose` | — | min-reads 1, breadth 0, depth 0, min-damage-sites 1 |
-| `--preset strict` | — | min-reads 5, breadth 0.2, depth 1.0, auto-calibrate-spurious, min-damage-sites 5 |
-
-Flags after `--preset` override it.
-
-### Coverage-aware EM (opt-in)
-
-`--coverage-em` (off), `--coverage-em-iters 5`, `--coverage-em-tau 0.13`, `--coverage-em-bins 6`,
-`--depth-gate-lo 8.0`, `--depth-gate-hi 20.0`, `--w-min 0.20`.
+| `--auto-calibrate-spurious` | off | Derive the last two from the 5th percentile of well-supported proteins (needs enough qualifying references); see [[Spurious-Hit-Filters]] |
 
 ### Functional profiling (requires `--map`)
 
 `--map FILE` (`gene_id<TAB>group`), `--functional-summary FILE`, `--anvio-ko FILE`,
 `--annotation-source STR` (default `DART`).
 
-### Alignment pre-filters and other
+### Removed in 2.0
 
-`--aln-min-identity F`, `--aln-min-bits F`, `--aln-max-evalue F` (all off by default),
-`-t/--threads N`, `-v`.
+These flags stop the run with `Error: <flag> was removed` (exit 1). Drop them from old command lines; the behaviour you got without them is unchanged.
+
+- No effect on the EM solver: `--em-streaming`, `--em-max-memory` / `-m`, `--em-null-fdr`, `--coverage-em`, `--coverage-em-iters`, `--coverage-em-tau`, `--coverage-em-bins`, `--depth-gate-lo`, `--depth-gate-hi`, `--w-min`.
+- Fixed EM settings: `--em-iters`, `--em-lambda`, `--em-tol`, `--em-min-margin`, `--em-max-neff`, `--em-keep-llr`, `--em-reject-llr`, `--em-calib-temperature`, `--em-audit`.
+- Extra outputs: `--protein-filtered`, `--combined-output`, `--blast8-unique`, `--corrected`, `--analysis-prefix`, `--analysis-proteins`, `--analysis-blast8`, `--analysis-categories`.
+- Scoring and filter switches: `--max-dist`, `--threshold`, `--use-identity`, `--no-identity`, `--aln-min-identity`, `--aln-min-bits`, `--aln-max-evalue`, `--preset`.
+- Null fitting moved out of `damage-annotate`: `--fit-null-from`, `--null-out`. Use `hits2emi --decoy-hits` or `dart null`; the error names them.
+
+`--no-coverage-em` and `--em` are still accepted and do nothing, so scripts that pass them keep working.
 
 ---
 
 ## `dart ref-stats`
 
-Per-reference coverage and identity for **one** sample. Run it once per library; it never pools.
+Per-reference coverage and identity for one sample. Run it once per library; it never pools.
 
 ```bash
 dart ref-stats --emi hits.emi --sample SAMPLE --out SAMPLE.cov.tsv [--trim] [--threads N]
@@ -346,9 +386,33 @@ one large library per node.
 
 ```bash
 dart damage-info predictions.agd [--json] [-o FILE]
+dart damage-info hits.emi.null
 ```
 
-Prints the damage profile stored in an `.agd` (human-readable or JSON).
+Prints the damage profile stored in an `.agd` (human-readable or JSON), or a `.null` null model:
+its fitted bins and provenance (dart version, creation time, decoy query and hit counts, database
+label, input files with size and mtime).
+
+---
+
+## `dart null`
+
+```bash
+dart null [-o db.null] [--db-label STR] [--decoys-submitted N] INPUT...
+```
+
+Fits the decoy null model from any mix of 16-column decoy hits TSVs (plain or `.gz`) and `.null`
+sidecars and writes one `.null`. In a hits TSV the rows whose query id starts with `DECOY_` are the
+decoys; a file without such rows is taken as all-decoy, and the count taken is printed. Sidecars
+are pooled exactly from their stored per-bin moments, so pooling sidecars equals fitting the
+concatenated hits. `-o` defaults to `<INPUT>.null` with a single input and is required with more.
+The deprecated TSV sidecar carries no moments and is refused; refit it from its decoy hits.
+Pooled sidecars sum their decoys-submitted counts; the result is unknown if any input lacks one
+(hits TSVs always do). `--decoys-submitted N` sets it explicitly.
+
+Use it for one null per database and search configuration: fit from a few samples of a batch,
+then pass `--em-null-model db.null` to every `damage-annotate` of that batch. Refit when the
+database, the search options, the library type or the read length range changes.
 
 ---
 
@@ -393,9 +457,7 @@ frame anywhere), `srec` (recall on damage-stop reads), `trl` (amino-acid accurac
 
 ## `dart fit-calib`
 
-Fits the coherent-LR calibration model used by `damage-annotate --em-calib-model`: `f_true` is the
-bit-score density of true-source hits per length bin, `f_0` a Gumbel of each query's best spurious
-bit score per length bin.
+Fits the coherent-LR calibration model used by `damage-annotate --em-calib-model`: `f_true` models true-source bit scores and `f_0` spurious-hit scores. The default fit includes a length-continuous Student-t model; `--legacy-bins` retains the discrete-bin form.
 
 ```bash
 dart fit-calib --hits search.m8 --truth truth.tsv --out calib.model
@@ -438,5 +500,4 @@ cd examples/tutorial
 DART=../../build/dart DB=./ref_proteins.faa.gz bash run_tutorial.sh [output_dir]
 ```
 
-Environment: `DART`, `DB` (required), `MMSEQS`, `THREADS`, `DART_EM_TAPE_DIR`
-(default `<output_dir>/em_tape`). See [[Quick Start Tutorial]].
+Environment: `DART`, `DB` (required), `MMSEQS`, `THREADS`. See [[Quick Start Tutorial]].

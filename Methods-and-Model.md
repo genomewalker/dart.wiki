@@ -1,278 +1,257 @@
 # Methods and Model
 
-### Damage model
+> Status as of 2026-10-19: checked against DART main `eb64e70` and its pinned libtaph revision.
 
-Post-mortem deamination hydrolytically removes the amine group from cytosine, converting it to uracil (read as thymine) [Lindahl 1993]. This reaction preferentially affects single-stranded overhangs at fragment termini, producing a characteristic gradient of C→T substitutions at 5′ ends and, in double-stranded libraries, complementary G→A substitutions at 3′ ends [Briggs et al. 2007]. The rate follows exponential decay from the terminus:
+## Damage model
 
-$$\delta(p) = d_{\max} \cdot e^{-\lambda p}$$
+The terminal deamination model describes excess C→T observations at the 5′ end and the library-type-specific channel at the 3′ end. A per-end amplitude and decay constant give
 
-$d_{\max}$ is the substitution rate at the outermost position, reflecting both the age of the sample and preservation conditions. $\lambda$ is the decay constant (typically 0.2–0.5 nats/position), controlling how deep into the read the damage signal extends. The characteristic half-life is $t_{1/2} = \ln(2) / \lambda$, roughly 1.4 to 3.5 positions. DART estimates both parameters from the data in Pass 1, fitting the observed T/(T+C) profile to this model via maximum likelihood. The optional `--refine-damage` flag reruns d_max estimation after EM converges, using a gamma-weighted MLE that weights each read by its EM-posterior ancient responsibility $\gamma^a_r$:
+$$\delta_e(p)=A_e\exp(-\lambda_e p).$$
 
-$$\hat{d}_{\max} = \frac{\displaystyle\sum_r \gamma^a_r \cdot k_r}{\displaystyle\sum_r \gamma^a_r \cdot \sum_{p \in r} e^{-\lambda d_p}}$$
+Here $p$ is distance from that end in nucleotides. These parameters describe a fitted signal, not sample age. Amplitude, fraction of damaged reads and the confidence state are distinct quantities.
 
-where $k_r$ is the count of damage-consistent amino-acid substitutions observed in read $r$, and $\sum_{p \in r} e^{-\lambda d_p}$ sums the positional exponential weights over all susceptible AA positions in read $r$ at distance $d_p$ from the read terminus. This is the exact MLE under the per-position Bernoulli model $P(\text{hit at } p \mid \text{ancient}) = d_{\max} e^{-\lambda d_p}$. Reads with zero mismatches still contribute to the denominator, preventing upward bias. This produces a damage estimate anchored to reads the EM identifies as ancient, reducing bias from modern contamination.
+For a terminal pyrimidine fraction with interior baseline $b_e$, the expected observed ratio is
 
-Single-stranded library preparation (e.g. uracil-tolerant protocols, without UDG treatment) typically shows the full 5′ C→T gradient independently on both strands. Double-stranded protocols show a mirror-image pattern: 5′ C→T and 3′ G→A, though the exact profile depends on UDG treatment and ligation chemistry.
+$$q_e(p)=b_e+(1-b_e)A_e\exp(-\lambda_e p).$$
 
-### Two-channel damage validation
+DART obtains the reference-free library profile from libtaph. `predict --library-profile FILE` reads fqdup's binary TDM1 summary and applies its fields to the profile used for prediction and the AGD header. `--allow-self-profile` explicitly permits fitting the prediction input, or `--profile-input`. A supplied sidecar still applies when `--no-aggregate` skips the profiling pass. `--no-damage` disables damage detection and does not require a profile.
 
-Reference-free damage detection faces a fundamental ambiguity: elevated terminal T/(T+C) can result from either genuine C→T deamination **or** a high baseline T content in the organism's genome (compositional confounding). DART resolves this with two independent channels that respond differently to each cause.
+The optional `damage-annotate --refine-damage` performs this weighted ratio update of its annotation-level damage amplitude:
 
-**Channel A: nucleotide frequency enrichment**
+$$\widehat d_{\max}=
+\operatorname{clip}_{[0,1]}
+\frac{\sum_r w_r k_r}{\sum_r w_r\sum_{u\in r}\exp(-\lambda d_u)}.$$
 
-Channel A measures the ratio of T to total pyrimidines at each terminal position $p$:
+$k_r$ counts damage-consistent amino-acid substitutions and the inner sum covers susceptible opportunities. The weight is `gamma_ancient` when that evidence is active, otherwise total `gamma`. Zero-mismatch reads contribute to the denominator. Insufficient weighted evidence leaves the previous amplitude unchanged. This is the implemented ratio estimator; it is not the general exact MLE of a heterogeneous Bernoulli likelihood. It does not rewrite the original fqdup sidecar.
 
-$$r_A(p) = \frac{T_p}{T_p + C_p}$$
+Implementation: `src/main.cpp`, `include/dart/theta_d_coordinator.hpp`, `src/cli/cmd_damage_annotate.cpp`; libtaph `profile_reads` and terminal-decay fitting.
 
-Under the damage model, the expected value is:
+## Two-channel damage validation
 
-$$\mathrm{E}[r_A(p)] = b_T + (1 - b_T) \cdot d_{\max} \cdot e^{-\lambda p}$$
+Terminal composition and stop-codon conversion provide complementary checks. They are not guaranteed independent measurements.
 
-where $b_T$ is the organism's genomic T/(T+C) baseline measured from read interiors. Channel A fires when the terminal profile is significantly elevated above $b_T$ with exponential shape (measured by a log-likelihood ratio test, $\Delta \text{LLR}_A$).
+### Channel A: terminal nucleotide enrichment
 
-*Limitation:* An AT-rich organism will have a naturally high $b_T$, and any additional damage-driven enrichment sits on top of a noisy baseline. Channel A alone cannot distinguish the two.
+At the 5′ end the observed ratio is
 
-**Channel B: stop codon conversion**
+$$r_A(p)=\frac{T_p}{T_p+C_p}.$$
 
-Channel B exploits the fact that only three sense codons contain a C that, when converted to T, produces a stop codon: CAA→TAA (Gln→ochre), CAG→TAG (Gln→amber), and CGA→TGA (Arg→opal). These are the **preimage** of the stop set under C→T substitution. The conversion rate at position $p$ is:
+The fitted background-plus-decay model above separates a terminal excess from the interior baseline. A high raw T fraction alone does not establish deamination. The 3′ channel is G→A for double-stranded libraries and C→T for single-stranded libraries.
 
-$$r_B(p) = \frac{\text{stops}_p}{\text{stops}_p + \text{preimage}_p}$$
+### Channel B: stop-codon conversion
 
-where $\text{stops}_p$ counts in-frame stop codons observed at codon position $p$ from the terminus and $\text{preimage}_p$ counts the surviving CAA/CAG/CGA codons at that position. If C→T damage is present, $r_B$ will be elevated at terminal positions relative to interior positions (a positive $\Delta \text{LLR}_B$). Crucially, Channel B is not elevated by genomic T-richness: a high-T genome has fewer C residues in CAA/CAG/CGA, but this equally depletes both numerator and denominator, leaving $r_B$ unchanged. It can, however, be affected by very low coverage of convertible codons, alternative genetic codes, or terminal sequencing artifacts, so Channel B reports a confidence flag (`channel_b_valid`) alongside the LLR.
+A C→T substitution can convert CAA→TAA, CAG→TAG or CGA→TGA. The corresponding observed rate is
 
-**Joint decision**
+$$r_B(p)=\frac{\mathrm{stop}_p}{\mathrm{stop}_p+\mathrm{preimage}_p},$$
 
-| Channel A | Channel B | Interpretation |
-|-----------|-----------|----------------|
-| Fires | Fires | Validated damage ($d_{\max}$ reported) |
-| Fires | Flat or negative | Compositional artifact ($d_{\max} = 0$) |
-| Silent | n/a | No detectable damage ($d_{\max} = 0$) |
+where the preimage comprises the convertible sense codons. libtaph compares terminal patterns with an interior baseline and records conversion evidence and validity flags. Low convertible-codon coverage can make the check uninformative; sequence composition and technical artifacts still require controls.
 
-This design substantially reduces false positives from AT-rich organisms (the most common failure mode of reference-free damage detection) while retaining sensitivity in validated samples.
+### Joint interpretation
 
-### Per-read damage scoring
+A terminal enrichment accompanied by compatible conversion evidence supports deamination. Conflicting or insufficient evidence can produce artifact or abstain states. The live libtaph gate also uses strand/shape, co-occurrence and codon-control evidence; its `pi.state` is not determined by a two-row “both channels fired” rule.
 
-Each read receives an individual damage probability $p_{\text{read}}$ that quantifies the likelihood of observing its terminal nucleotide composition given the sample-wide damage model. This is computed as a log-likelihood ratio (LLR) summed over terminal positions:
+The profile carries `damage_validated`, `damage_artifact`, `channel_b_valid` and the confidence state separately. DART's annotation detectability function returns zero for nonpositive amplitude or artifact flags, attenuates a positive but Channel-B-invalid signal, and combines shift, decay evidence and amplitude when validation succeeds. Thus an invalid Channel B is not universally equivalent to zeroing every downstream score.
 
-$$\text{LLR} = \sum_{i \in \text{terminal}} \log \frac{P(B_i \mid \text{damage}, \delta(i))}{P(B_i \mid \text{no damage}, b_T)}$$
+Implementation: pinned libtaph `damage_estimation_finalize_decay.cpp` and `read_ancient_llr.cpp`; DART `include/dart/bayesian_damage_score.hpp`.
 
-where $B_i$ is the observed base at position $i$, $P(B_i \mid \text{damage}) = (1 - \delta(i)) \cdot b_T + \delta(i)$ for T observations (a T could be original or damage-converted), and $P(B_i \mid \text{no damage}) = b_T$. The LLR is converted to a posterior via a Bayesian update starting from the sample-level prior $\pi_0$:
+## Per-read damage scoring
 
-$$p_{\text{read}} = \gamma_B \cdot \sigma\left(\text{logit}(\pi_0) + \text{LLR}\right)$$
+Prediction builds terminal observations from the read itself. At the 5′ end C/T are eligible observations; the 3′ end uses G/A for ds and C/T for ss. The current DART adapter skips position zero at the 3′ end to match the fitting domain.
 
-The modulation factor $\gamma_B \in \{0, 0.5, 1\}$ suppresses per-read scores for samples where Channel B validation failed (no real damage) or is inconclusive, preventing the score from conveying false confidence when the sample-level signal is absent.
+For an eligible site with damage-allele indicator $x_p$, libtaph accumulates
 
-### Bayesian damage score
+$$\ell_e=\sum_p\left[
+x_p\log\frac{q_{a,e}(p)}{q_{m,e}}+
+(1-x_p)\log\frac{1-q_{a,e}(p)}{1-q_{m,e}}
+\right],$$
 
-After alignment, each detected protein accumulates evidence from all its covering reads. A Bayesian log-odds fusion combines three statistically independent evidence sources:
+with $q_{m,e}=b_e$ and $q_{a,e}(p)=b_e+(1-b_e)A\exp(-\lambda_e p)$, clamped away from zero and one. Each end uses its own fitted shape when available. The ranking amplitude uses the library's fitted end/co-occurrence amplitudes; its fallback scale is not a reported prevalence.
 
-$$\text{logit}(P_{\text{posterior}}) = \text{logit}(\pi) + \log BF_{\text{terminal}} + \log BF_{\text{sites}} + \log BF_{\text{identity}}$$
+The combined score is $\ell=\ell_{5'}+\rho\ell_{3'}$, with $\rho=1$ for ds and $\rho=0.5$ for ss in the current kernel. The ss factor is an approximation for dependent ends, not a joint two-end model.
 
-**Terminal evidence ($BF_{\text{terminal}}$):** Derived from $p_{\text{read}}$ for all reads covering the protein. The Bayes factor converts the terminal nucleotide signal into a likelihood ratio relative to the sample-level prior, attenuated by a continuous sample-level detectability score $\delta \in [0,1]$:
+For a DETECTED library with prior $\pi$, libtaph supplies
 
-$$\log BF_{\text{terminal}} = \delta \cdot \bigl(\text{logit}(p_{\text{read}}) - \text{logit}(\pi_0)\bigr)$$
+$$p_{\mathrm{read}}=\sigma(\ell+\operatorname{logit}\pi).$$
 
-$\delta$ (`damage_detectability`) is derived from the AGD damage index header: $\delta = 1$ when Channel B validates real damage, $\delta = 0$ when damage is flagged as a compositional artifact or Channel B is invalid, and intermediate values reflect partial confidence. This replaces the previous binary gate with proportional attenuation — samples near the detectability boundary receive downweighted rather than zeroed terminal evidence. In the per-read and per-protein output columns, the flag `informative` (or `damage_informative`) corresponds to $\delta > 0$.
+When that posterior is withheld, DART stores $\sigma(\ell)$ as a finite ranking score. That fallback must not be read as a calibrated ancient-read probability. The AGD stores a quantized per-read value; annotation later uses the library state to interpret it. There is no current multiplicative `gamma_B` rule.
 
-**Site evidence ($BF_{\text{sites}}$):** Counts damage-consistent amino acid substitutions in the alignment (those caused by C→T: R→W, H→Y, Q→\*, S→L; and by G→A: E→K, D→N) and compares their rate to a modern baseline:
+Implementation: `include/dart/libtaph_damage.hpp`, `src/damage_index_writer.cpp`; pinned libtaph `read_ancient_llr.hpp` and `read_ancient_llr.cpp`.
 
-$$q_A = 0.30 \cdot d_{\max} \cdot w + q_{\text{modern}}, \qquad
-w = \frac{1}{m}\sum_{u=1}^{m}\exp(-\lambda\,d_u)$$
+## Bayesian damage score after alignment
 
-$$\log BF_{\text{sites}}^{+} = k \cdot \log\frac{q_A}{q_{\text{modern}}}$$
+This score is computed per reported read/alignment, not directly as a protein authentication posterior:
 
-where $k$ is the count of damage-consistent substitutions, $m$ is the number of susceptible opportunities, and $d_u$ is the read-end distance for opportunity $u$. The factor 0.30 converts nucleotide-level damage to an amino-acid-scale expected substitution rate. Unlike a fixed baseline, $q_{\text{modern}}$ is estimated empirically from low-$p_{\text{read}}$ reads using a Beta-Binomial posterior (default prior mean 0.005, then clamped to a safe range).
+$$\operatorname{logit}P=
+\operatorname{logit}\pi+
+\log BF_{\mathrm{terminal}}+
+\log BF_{\mathrm{sites}}+
+\log BF_{\mathrm{identity}}.$$
 
-When Channel B validates sample-level damage, a tempered absence term is also applied:
+The default read prior is 0.10. The additive model does not make its evidence terms independent by construction.
 
-$$\log BF_{\text{sites}}^{-} = w_0 (m-k)\log\frac{1-q_A}{1-q_{\text{modern}}}$$
+### Terminal evidence
 
-and the final site contribution is
+$$\log BF_{\mathrm{terminal}}=
+D\left(\operatorname{logit}p_{\mathrm{read}}-\operatorname{logit}\pi_0\right).$$
 
-$$\log BF_{\text{sites}} = \text{clip}\left(\log BF_{\text{sites}}^{+} + \log BF_{\text{sites}}^{-},\ [-s_c,\ +s_c]\right)$$
+$D$ is the library detectability score. The implementation uses this term only when $D>0$ and $p_{\mathrm{read}}>0.01$.
 
-where $s_c$ is the `--site-cap` parameter (default 3.0).
+### Substitution-site evidence
 
-**Identity evidence ($BF_{\text{identity}}$):** In the KapK benchmark, ancient proteins aligned at higher identity to reference databases than spurious matches (mean 93.3% vs 90.5%), likely because genuine ancient reads come from organisms closely related to sequenced reference genomes. The Bayes factor is:
+For $m$ susceptible opportunities and $k$ damage-consistent substitutions, define the mean decay weight $\bar w=m^{-1}\sum_u\exp(-\lambda d_u)$. In the active amplitude branch,
 
-$$\log BF_{\text{identity}} = 20 \times (\text{fident} - 0.90), \quad \text{capped at} \pm 5$$
+$$q_A=\operatorname{clip}\left(q_M+0.30\,d_{\max}\bar w\right).$$
 
-calibrated so that a 93.3% identity alignment (mean ancient) contributes $+\log BF \approx +0.66$ nats relative to 90.5% (mean modern/spurious), and proteins below 90% identity are penalised.
+The positive contribution is $k\log(q_A/q_M)$. If Channel B is valid, absence evidence contributes
 
-Additive fusion in log-odds space assumes the three Bayes factors are conditionally independent given damage status. Terminal patterns, alignment column composition, and overall identity are driven by different physical processes, making this a reasonable working assumption, though residual correlations (e.g. from reference database biases) are possible.
+$$w_0(m-k)\log\frac{1-q_A}{1-q_M}.$$
 
-### EM multi-mapping resolution
+The sum is capped at $\pm s_c$, with defaults $w_0=0.30$ and $s_c=3.0$. Site evidence requires enough susceptible positions. The code also defines a missing-decay fallback and a stored position-weighted-hit fallback when the amplitude branch is unavailable. The modern baseline $q_M$ is estimated from eligible low-damage evidence with prior shrinkage; it is not fixed at the same value for every run.
 
-In complex metagenomes, short reads often align equally well to multiple reference proteins. DART uses Expectation-Maximisation (EM) [Dempster et al. 1977] to redistribute ambiguous reads based on reference abundance. Two variants are implemented: a plain EM and a damage-aware EM that jointly resolves multi-mapping and ancient/modern read classification.
+### Identity evidence
 
-#### Likelihood model
+$$\log BF_{\mathrm{identity}}=
+\operatorname{clip}_{[-5,5]}\left(20(\mathrm{fident}-0.90)\right).$$
 
-For read $i$ aligned to reference $j$, the unnormalised log-weight is:
+It is always on. This is a scoring assumption, not a general relationship between sequence identity and ancient origin.
 
-$$\log \tilde{s}_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij}$$
+`is_damaged` uses a fixed cut-off of 0.7. Ancient/modern read-class thresholds are 0.60/0.25. When library damage is uninformative, `is_damaged` is `.` even if a numeric score is emitted.
 
-where $\phi_j$ is the current reference abundance, $L_j$ is the protein length, $\beta$ is the inverse-temperature (`--em-lambda`, default 3.0), and $S_{ij}$ is the bit score. The length term $-\frac{1}{2}\log L_j$ corrects for the fact that longer proteins attract more fragment alignments by chance under Poisson fragmentation.
+Implementation: `include/dart/bayesian_damage_score.hpp` and `src/cli/cmd_damage_annotate.cpp`.
 
-**E-step:** Responsibilities are computed via logsumexp for numerical stability. Let $\mathcal{R}_i$ be the set of references read $i$ aligns to:
+## EM multi-mapping resolution
 
-$$\gamma_{ij} = \frac{\exp(\log \tilde{s}_{ij})}{\sum_{k \in \mathcal{R}_i} \exp(\log \tilde{s}_{ik})}$$
+### Likelihood model
 
-**MAP M-step:** Reference abundances are updated under a symmetric Dirichlet $(\alpha_0)$ prior. The MAP estimate is:
+The uncalibrated real-reference score has abundance $\phi_j$, reference length $L_j$, bit score $S_{ij}$ and bit-to-natural-log factor $\beta$:
 
-$$\phi_j \;\propto\; \max\!\left(\phi_{\min},\; (\alpha_0 - 1) + \sum_i \gamma_{ij}\right)$$
+$$b_{ij}=\log\phi_j-\tfrac12\log L_j+\beta S_{ij}.$$
 
-then renormalised to sum to 1. For $\alpha_0 = 1$ this is MLE; for $\alpha_0 > 1$ it shrinks toward uniform (default 1.001).
+The CLI sets $\beta=\ln2$, maximum iterations 100 and convergence tolerance $10^{-4}$. These override internal struct defaults. A calibration model replaces the raw-bit real term with fitted true-hit density; a null model adds a competing spurious-hit component: a Gumbel per aligned-length bin (edges 4, 7, 10, 13, 17, 25) fitted by the method of moments to the best decoy bit score per decoy query, where the decoys are the reversed proteins of every N-th read (`predict --decoy-every N`), searched with the real search's options (`hits2emi --decoy-hits`, sidecar `<emi>.null`). Reversal keeps length and composition, which the chance-score distribution depends on. With neither loaded, EM requires explicit `--no-null`.
 
-The observed log-likelihood is tracked for convergence and SQUAREM safeguarding:
+For real scores $b_{ij}$, the reference-only normalization is
 
-$$\mathcal{L} = \sum_i \log \sum_{j \in \mathcal{R}_i} \exp(\log \tilde{s}_{ij})$$
+$$\gamma_{ij}=\frac{\exp b_{ij}}{\sum_{k\in\mathcal R_i}\exp b_{ik}},$$
 
-#### Damage-aware E-step
+with the null score included in the denominator when enabled.
 
-When the EMI index contains per-read damage scores (embedded by `dart hits2emi --damage-index`), the damage-aware E-step is enabled automatically. Each alignment is treated as a mixture of ancient ($a$) and modern ($m$) hypotheses. The per-read damage probability $p_i$ from Pass 1 and per-alignment log-likelihoods $\ell^a_{ij}$, $\ell^m_{ij}$ from the damage index enter the E-step:
+The M-step uses
 
-$$\log s^a_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij} + \log p_i + \ell^a_{ij}$$
+$$\phi_j\propto\max\left(\phi_{\min},\alpha_0-1+\sum_i\gamma_{ij}\right),$$
 
-$$\log s^m_{ij} = \log \phi_j - \tfrac{1}{2}\log L_j + \beta S_{ij} + \log(1 - p_i) + \ell^m_{ij}$$
+followed by normalization including the null coordinate when present. Current defaults are $\alpha_0=1$ and $\phi_{\min}=10^{-10}$. The compact implementation reduces fixed read lanes in deterministic order.
 
-The logsumexp denominator runs over all references and both components simultaneously:
+### Damage-aware E-step and the mapping flag
 
-$$Z_i = \log \sum_{k \in \mathcal{R}_i} \Bigl[\exp(s^a_{ik}) + \exp(s^m_{ik})\Bigr]$$
+`--em-use-damage-mapping` is opt-in; a damage field in EMI does not enable that CLI option automatically. The configured alignment-likelihood mixture has weights
 
-Responsibilities split into total and ancient fractions:
+$$s^a_{ij}=b_{ij}+\log p_i+\ell^a_{ij},\qquad
+s^m_{ij}=b_{ij}+\log(1-p_i)+\ell^m_{ij}.$$
 
-$$\gamma_{ij} = \gamma^a_{ij} + \gamma^m_{ij}, \qquad \gamma^a_{ij} = \exp(s^a_{ij} - Z_i)$$
+Normalization across references and both components gives $\gamma_{ij}=\gamma^a_{ij}+\gamma^m_{ij}$. If a damage factor is constant across candidates for a read, it cannot discriminate their reference assignments. The CLI checks within-read damage variation when alignment likelihood columns are unavailable.
 
-The ancient fraction $\gamma^a_{ij}$ feeds into damage annotation downstream. The M-step uses the total $\gamma_{ij}$ unchanged.
+The option controls the joint damage E-step's mixture handling and ancient responsibilities. Read assignment, ancient responsibility and downstream protein authentication are distinct outputs; interpret each using its documented evidence and library-state gates.
 
-#### SQUAREM acceleration
+Implementation: `src/cli/cmd_damage_annotate.cpp`, `src/em_reassign.cpp` and `include/dart/em_reassign.hpp`. `src/em_index.cpp` contains an older indexed solver but is not the solver called by this CLI path.
 
-Standard EM converges at a linear rate governed by the fraction of missing information. SQUAREM [Varadhan & Roland 2008] converts two EM steps into a quadratically extrapolated update without additional likelihood evaluations.
+### SQUAREM acceleration
 
-**Algorithm** (one SQUAREM iteration starting from $\theta^0 = \phi^{(t)}$):
+SQUAREM remains inside both `compact_em_map` and `tape_em_core`. Extracting or replacing the older `squarem_em` entry point did not remove acceleration.
 
-1. Two standard EM steps: $\theta^1 = M(E(\theta^0))$, $\theta^2 = M(E(\theta^1))$
-2. Residuals: $r = \theta^1 - \theta^0$, $v = (\theta^2 - \theta^1) - r$
-3. Squared norms: $\|r\|^2 = \sum_j r_j^2$, $\|v\|^2 = \sum_j v_j^2$, $r \cdot v = \sum_j r_j v_j$
-4. Step length (method 3, fixed):
+Let $M$ denote an E/M update. After plain-EM warm-up, form
 
-$$\alpha = \sqrt{\|r\|^2 / \|v\|^2}$$
+$$\theta_1=M(\theta_0),\quad\theta_2=M(\theta_1),\quad
+r=\theta_1-\theta_0,\quad v=\theta_2-2\theta_1+\theta_0.$$
 
-   (Methods 1 and 2 use $\alpha = -(r \cdot v)/\|v\|^2$ and $\alpha = -\|r\|^2/(r \cdot v)$ respectively.)
-   Clamp: $\alpha \leftarrow \text{clamp}(\alpha, \alpha_{\min}, \alpha_{\max})$, with $\alpha_{\max}$ growing geometrically each successful step.
+The default method uses $\alpha=\sqrt{\lVert r\rVert^2/\lVert v\rVert^2}$ within adaptive bounds, then extrapolates
 
-5. Extrapolate and project to simplex:
+$$\theta_{\mathrm{acc}}=
+\Pi_\Delta(\theta_0+2\alpha r+\alpha^2v).$$
 
-$$\theta^{\text{acc}} = \Pi_\Delta\left(\theta^0 + 2\alpha r + \alpha^2 v\right)$$
+An E/M stabilization step and an objective evaluation follow. The implementation falls back to $\theta_2$ when the allowed objective-decrease test fails; it does not use the original page's $\theta_1$ fallback. The safeguard permits the configured objective decrement, so strict monotonicity is not guaranteed by its presence alone.
 
-   (negative entries clamped to $\phi_{\min}$ before renormalising).
+Warm-up defaults to four iterations. Convergence after the minimum iteration count requires both relative objective change $\le 10^{-4}$ and weight-vector change $\le\sqrt{\text{tol}}$. No fixed iteration-count speedup is guaranteed.
 
-6. **Stabilisation step** (always applied): $\theta^{\text{stab}} = M(E(\theta^{\text{acc}}))$. This one extra EM step restores monotonicity and is the canonical form of SQUAREM for EM on the probability simplex.
+Implementation: `src/em_reassign.cpp` and `include/dart/em_reassign.hpp`.
 
-7. **Monotonicity safeguard**: if the condition below holds, the step is rejected and $\theta^1$ (the plain EM result) is used instead; $\alpha_{\max}$ is reset.
+### Available CLI configurations
 
-$$\mathcal{L}(\theta^{\text{stab}}) < \mathcal{L}_{\text{prev}} - \delta_{\text{obj}}$$
+| Configuration | Current behavior |
+|---|---|
+| Default mapping flag off | Does not opt into the joint damage E-step |
+| `--em-use-damage-mapping` | Enables joint damage-mixture handling and ancient responsibilities when suitable evidence is available |
+| `--em-null-model` | Adds the empirical null component |
+| `--em-calib-model` | Uses calibrated true/null score densities |
+| Tape configuration: no `--em-calib-model`, no `--em-use-damage-mapping`, with or without a null | `O_DIRECT` input tape and `tape_em_core` (the null column scored from one per-read density) |
+| Other supported EM configurations | `compact_em_map` |
+| `--em-streaming` | Rejected by the parser |
+| `--coverage-em` | Rejected before solving |
 
-Each SQUAREM outer step requires 3–4 E+M evaluations but advances the solution by $O(\alpha^2)$, reducing iterations from $O(50)$ to $O(5\text{-}15)$ in typical metagenomes.
+The coverage-aware outer-loop functions still exist in `src/coverage_em.cpp`, where they call the older `squarem_em`, but the CLI refuses this configuration. Coverage quality filters below remain available.
 
-Convergence is declared when the relative change in log-likelihood between outer steps falls below `--em-tol` (default $10^{-6}$). Reads with final $\gamma_{ij} < \epsilon$ (`--em-min-prob`, default $10^{-6}$) are pruned.
+## Frame scoring
 
-#### Coverage-aware EM
+Prediction evaluates six strand/frame hypotheses and can emit multiple ORF fragments. It does not use the old table of fixed codon, stop, hexamer, amino-acid-composition and GC3 percentage weights.
 
-Plain EM can inflate abundances for proteins that attract reads from unrelated organisms (homologous decoys) because such reads align sporadically across the protein rather than with the positionally coherent pattern expected from random fragmentation of a real gene. The coverage-aware EM (`--coverage-em`) adds an outer loop that penalises non-uniform positional coverage.
+The codon scorer marginalizes over possible ancestral codons:
 
-**Coverage statistics** (accumulated after each inner EM):
+$$P(c_{\mathrm{observed}}\mid H)=
+\sum_{c_{\mathrm{ancestor}}}P(c_{\mathrm{ancestor}}\mid H)
+P(c_{\mathrm{observed}}\mid c_{\mathrm{ancestor}},\delta).$$
 
-Each protein $j$ accumulates gamma-weighted read counts into $B$ positional bins $\{x_b\}$ (observed) and expected uniform counts $\{q_b\}$ (proportional to the fraction of the protein covered by each alignment).
+Damage parameters come from the library profile. The coding score uses codon/hexamer evidence; the rank also includes contrast against a wrong-frame null. Current stop handling uses a mixture cost,
 
-Effective read count (inverse-Simpson):
+$$C_{\mathrm{stop}}=-\log\left[p_{\mathrm{stop}}e^{-0.15}+
+(1-p_{\mathrm{stop}})e^{-3.0}\right],$$
 
-$$n_{\text{eff},j} = \frac{\left(\sum_i \gamma_{ij}\right)^2}{\sum_i \gamma_{ij}^2}$$
+rather than the old multiplicative penalty table. Stop probabilities combine profile and per-read evidence with the implementation's floor and cap. Rescued codons contribute ancestral coding evidence, and masked search proteins can cross a rescued stop while observed proteins retain their observed form.
 
-KL divergence from uniformity (Jeffreys-smoothed):
+For an ORF, the implementation combines average coding evidence, a $\log(\mathrm{length}+1)$ bonus and stop-related costs. `rank_score` includes the contrastive bonus; it drives ordering and the GFF coding-score transformation. It is not the protein's ancient probability.
 
-$$D_j = \sum_{b=1}^{B} \hat{p}_b \log \frac{\hat{p}_b}{\hat{q}_b}, \qquad \hat{p}_b = \frac{x_b + \tfrac{1}{2B}}{\sum x_b + \tfrac{1}{2}}$$
+Adaptive selection is on by default. It retains strand alternatives, admits additional close-scoring frames and can fall back to all frames on low-complexity input. `--no-adaptive` requests best available ORFs across all six frames. Output products distinguish observed, corrected and masked sequences.
 
-Coverage deviance:
+Implementation: `src/frame_selector.cpp`, `include/dart/unified_codon_scorer.hpp`, `include/dart/wrong_frame_null.hpp` and `src/main.cpp`.
 
-$$G_j = 2\, n_{\text{eff},j}\, D_j \;\sim\; \chi^2(B-1) \text{ under } H_0$$
+## Coverage quality filters
 
-**Coverage weight** (null-corrected Gaussian penalty):
+These are filters on reference support, not the rejected coverage-aware EM outer loop.
 
-$$w_j = \exp\left(-\frac{\tau \cdot g(n_{\text{eff},j}) \cdot \max(0,\; G_j - (B-1))}{2}\right)$$
+The positional score is
 
-where $g(n)$ is a linear gate from 0 to 1 over $[n_{\text{lo}}, n_{\text{hi}}]$ — proteins with fewer than $n_{\text{lo}}$ effective reads receive no penalty because the coverage signal is too noisy. Excess deviance above the $\chi^2$ null mean $(B-1)$ drives the penalty; proteins with genuinely uniform coverage (small $G_j$) get $w_j \approx 1$.
+$$s_{\mathrm{pos}}=\sqrt{d_{\mathrm{start}}\,w_{\mathrm{span}}},$$
 
-**Blended weight update** (geometric interpolation, outer step $t \to t+1$):
+where the accumulators measure distinct starts or start pairs and their span relative to reference length.
 
-$$\log \tilde{\phi}_j^{(t+1)} = (1 - \eta)\,\log \phi_j^{(t)} + \eta\,\log(n_j \cdot w_j + \epsilon)$$
+The terminal ratio compares the smaller mean coverage at either protein end with the middle, with an expected read-length geometry correction. An internal-domain match can lower it, but so can incomplete sampling; neither score proves authenticity.
 
-then renormalised. The blend speed $\eta = 0.5$ is fixed internally; $\eta = 1$ would apply full coverage reweighting immediately.
+`--min-positional-score` and `--min-terminal-ratio` default to zero. `--auto-calibrate-spurious` uses references with at least 10 reads and three distinct starts, and needs at least 100 qualifying references. It raises thresholds from the sorted fifth-percentile index, with a terminal floor of 0.20; an explicitly supplied terminal ratio is preserved. See [[Spurious-Hit-Filters]].
 
-Outer convergence is declared when:
+Implementation: coverage accumulators and calibration in `src/cli/cmd_damage_annotate.cpp`.
 
-$$\max_j \frac{\left|\tilde{\phi}_j^{(t+1)} - \tilde{\phi}_j^{(t)}\right|}{\tilde{\phi}_j^{(t)}} < \delta_{\text{outer}}$$
+## Protein authentication
 
-After convergence, one final inner EM is run at the coverage-adjusted weights so the returned state is self-consistent.
+The primary call uses eligible integer read counts, not gamma-weighted damage probabilities. For damaged count $k$, eligible count $n$, library damaged-read rate $\pi$ and modern background $\epsilon_0$,
 
-#### Which mode to use
+$$\log LR=k\log(\pi/\epsilon_0)+(n-k)\log((1-\pi)/(1-\epsilon_0)).$$
 
-Three EM modes are available, composable in any combination:
+Defaults are $\epsilon_0=0.02$, alpha=0.05 and a strict damaged-read test `p_read > 0.5`. The call combines the binomial tail with a power/coverage requirement. Read scores, `protein_auth_tier`, filtering and `auth_binom_call` must be interpreted together. The secondary `p_protein_damaged` and its heuristic band are separate from this test.
 
-| Mode | Flag | Cost | When to use |
-|------|------|------|-------------|
-| Plain EM + SQUAREM | (default) | ~5–15 inner iterations | Modern DNA; quick runs; abundance estimation without damage weighting |
-| Damage-aware EM | automatic when EMI has damage scores | ~2× per iteration | **Recommended for aDNA** — enabled automatically when `hits2emi --damage-index` was used |
-| Coverage-aware outer loop | `--coverage-em` | 3–5× total (outer × inner) | Complex databases with many paralogs or conserved domains; when false positives from homologous decoys are a concern |
+Implementation: `src/cli/cmd_damage_annotate.cpp`. Field meanings are in [[Interpreting Results]].
 
-**Why damage-aware EM matters for aDNA:** Without damage weighting, a multi-mapping read aligns equally well to two references and the EM splits its weight by abundance alone. When damage scores are present in the EMI, a read with strong 5′ C→T damage gets higher responsibility $\gamma^a_{ij}$ for the reference where its damage pattern is positionally consistent with the gene model. This systematically favours authentic ancient assignments over modern contaminants that happen to share a conserved region.
+## Domain-specific models
 
-**Why coverage-aware EM matters for complex databases:** A spurious hit to a conserved catalytic domain attracts many reads to the same 20 aa pocket, producing a sharp pileup. Plain EM has no way to penalise this — it only sees total read counts, not their positional distribution. Coverage-aware EM down-weights the reference proportional to how non-uniform its pileup is, diverting those reads to references with more coherent coverage. The effect is largest in databases with many homologs (e.g. KEGG with thousands of enzyme families sharing active-site residues).
+| CLI name | Model use |
+|---|---|
+| `meta` | Mixed-community prediction default |
+| `gtdb` | Bacterial/archaeal coding tables; standalone profile default |
+| `fungi` | Fungal coding tables |
+| `plant` | Plant coding tables |
+| `protozoa` | Protozoan coding tables |
+| `invertebrate` | Invertebrate coding tables |
+| `mammal` | Mammalian coding tables |
+| `vertebrate` | Other vertebrate coding tables |
+| `viral` | Viral coding tables |
 
-**Recommended defaults for aDNA metagenomics:**
-```bash
-dart damage-annotate --emi hits.emi \
-    --coverage-em \
-    --auto-prior-ancient \
-    --auto-calibrate-spurious \
-    --threads 8 -v
-```
+These are accepted model selectors, not inferred sample taxonomy. The old `vertebrate_mammalian` and `vertebrate_other` labels are not the documented CLI spellings.
 
-`--auto-calibrate-spurious` estimates the `--min-terminal-ratio` floor from the data; do not also pass `--min-terminal-ratio 0` as it overrides the calibration and disables the floor entirely.
-
-Damage-aware EM is enabled automatically when the EMI contains damage scores (i.e. `hits2emi` was run with `--damage-index`).
-
-### Frame scoring
-
-DART evaluates all six reading frames for each read and selects the frame with the highest composite coding score. The score is a weighted product of signals:
-
-| Signal | Weight | Description |
-|--------|--------|-------------|
-| Codon usage bias | 0.15 | Log-likelihood of codon frequencies vs null |
-| Stop codon penalty | 0.28 | Multiplicative: 1.0 (no stops) → 0.2 (one stop) → 0.05 (multiple) |
-| Dicodon/hexamer patterns | 0.13 | Adjacent codon pair frequencies |
-| Amino acid composition | 0.10 | Global AA frequency match |
-| GC3 content | 0.05 | GC at third codon position (coding bias indicator) |
-| Damage-frame consistency | variable | Bonus when damage sites align with predicted frame |
-
-The stop codon penalty is multiplicative (not additive) to prevent a single downstream stop from completely masking an otherwise well-supported long ORF. In damage-aware mode, each in-frame stop codon is weighted by $(1 - P_{\text{damage}}(p))$ where $P_{\text{damage}}(p) = d_{\max} \cdot e^{-\lambda p}$ at codon position $p$. A stop codon near the 5′ end of a highly damaged read contributes very little penalty; the model accepts it as likely a damage artefact rather than a true stop.
-
-### Coverage quality filters
-
-Two optional filters (`--min-positional-score` and `--min-terminal-ratio`) reject proteins whose read coverage pattern is inconsistent with random fragmentation of a real gene. See [[Spurious-Hit-Filters]] for full documentation, mathematical definitions, diagrams, and aDNA recommendations.
-
-### Domain-specific models
-
-| Domain | Source | CDS sequences | Description |
-|--------|--------|---------------|-------------|
-| gtdb | GTDB r220 | 405 M | Bacteria and archaea (default) |
-| fungi | RefSeq | 6.8 M | Fungal eukaryotes |
-| plant | RefSeq | 9.2 M | Land plants |
-| protozoa | RefSeq | 1.2 M | Single-celled eukaryotes |
-| invertebrate | RefSeq | 12.9 M | Invertebrate animals |
-| vertebrate_mammalian | RefSeq | 12.9 M | Mammals |
-| vertebrate_other | RefSeq | 21.3 M | Non-mammalian vertebrates |
-| viral | RefSeq | 0.7 M | Viruses |
-
----
-
+Implementation: `src/cli/args.cpp`, `src/cli/args.hpp` and `src/main.cpp`.

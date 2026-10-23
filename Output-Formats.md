@@ -1,7 +1,8 @@
 # Output Formats
 
-> **Status as of 2026-10-16** (DART `main`, commit 78d253b). Column lists match the headers the code
-> writes. What the values mean: [[Interpreting Results]].
+> Status as of 2026-10-23: checked against DART main `eb64e70`; the per-read table gains `null_p` on branch `null-model`.
+
+Column lists below follow the emitted headers. Value interpretation: [[Interpreting Results]].
 
 ## GFF3 (`predict -o`)
 
@@ -23,7 +24,7 @@ frame. Attributes:
 ## Protein FASTA (`predict --fasta-aa`)
 
 ```text
->69_B2_..._seq-18---0:ancient:+:10838:10884:46:None_+_2_0 3..44 length=14aa damage_pct=0 p_damaged=0.5 log_lr=0.5 dmg_info=0 aa_corr=0 stop_fix=0 corr_score=0
+>read_id_+_2_0 3..44 length=14aa damage_pct=0 p_damaged=0.5 log_lr=0.5 dmg_info=0 aa_corr=0 stop_fix=0 corr_score=0
 ```
 
 The id is `<read>_<strand>_<frame>_<ordinal>`; the ordinal makes every ORF of a read unique. This is
@@ -44,7 +45,7 @@ with `not an EMI v7 file`; rebuild them with the current `hits2emi`.
 Layout: `header | block directory | read degree | read→block | read annotations | block chunks |
 read-name dictionary | reference-name dictionary | footer`. Rows are sorted by read, then bit score
 descending, then reference. Blocks hold about 65,536 rows and never split a read; each column of a
-block is a separately ZSTD-compressed chunk. Name dictionaries are front-coded and compressed. The
+block is a separately compressed chunk. Hot-column codecs can be ZSTD or LZ4, as recorded in the header. Name dictionaries are front-coded and compressed. The
 footer repeats the magic so truncation is detected.
 
 Per-alignment fields:
@@ -53,7 +54,7 @@ Per-alignment fields:
 |-------|------|-------------|
 | `read_idx`, `ref_idx` | uint32 | Dense read / reference ids (names via the dictionaries) |
 | `bit_score` | float | MMseqs2 bit score |
-| `damage_score` | float | Per-read damage prior from the AGD (`hits2emi --damage-index`) |
+| `damage_score` | float | Per-read damage score. `hits2emi --damage-index` copies the read's `p_damaged` from the AGD; `hits2emi-stream` leaves it at 0. `damage-annotate` takes `p_damaged` from `--damage-index` instead, so this column does not affect `gamma_ancient` |
 | `evalue_log10` | float | log10 e-value |
 | `identity_q` | uint16 | Identity × 65535 |
 | `aln_len` | uint16 | `max(q span, t span) + 1` |
@@ -62,12 +63,11 @@ Per-alignment fields:
 | `dmg_k`, `dmg_m`, `dmg_ll_a`, `dmg_ll_m` | uint16 / float | Alignment damage evidence: damage-consistent hits, opportunities, ancient / modern log-likelihoods |
 | `qaln`, `taln` | string | Aligned query / target sequences |
 
-Coordinates and lengths are 16-bit, so references longer than 65,535 residues are not representable.
-`dart emi-verify` checks the invariants.
+Coordinates and lengths are 16-bit; do not assume longer values are preserved. `dart emi-verify` checks structural invariants, not biological correctness. Current writers leave per-read annotation arrays empty; retain the matching AGD for annotation.
 
 ## Per-read TSV (`damage-annotate -o`)
 
-One row per assigned read:
+One row per reported read; reads without a retained assignment need not appear. This is not an audit of every input read:
 
 ```
 query_id target_id evalue bits fident alnlen total_mismatches damage_consistent non_damage
@@ -81,8 +81,10 @@ With EM (the default) these are appended:
 
 ```
 gamma gamma_ancient best_hit em_keep em_keep_threshold em_margin em_ref_neff em_ambiguous
-gamma_null em_reject_reason
+gamma_null null_p em_reject_reason
 ```
+
+`null_p` (DART branch `null-model`, to be merged for v2.0.0) is `NA` without a decoy null model.
 
 ## Gene summary (`--gene-summary`)
 
@@ -93,9 +95,9 @@ depth_evenness n_unique_starts start_diversity start_span positional_score termi
 avg_aln_len std_aln_len coverage_deviance completeness_fhat coverage_weight abundance_adjusted
 ```
 
-## Protein summary (`--protein-summary`, `--protein-filtered`)
+## Protein summary (`--protein-summary`)
 
-75 columns, in groups:
+Columns in emitted order, grouped below:
 
 | Group | Columns |
 |-------|---------|
@@ -114,7 +116,25 @@ avg_aln_len std_aln_len coverage_deviance completeness_fhat coverage_weight abun
 Columnar per-library file for downstream SAAV analysis: grain A holds per-read alignment and EM
 fields (`gamma`, posterior, `em_keep`, target interval, identity), grain B per-site substitutions
 (reference / observed amino acid and codon, `p_damage`). With `--emit-multimap`, the top-K EM
-candidates per read are written instead of only the best one.
+candidates per read are written instead of only the best one. Records are ordered by target and
+start position; DART sorts them in memory, and spills sorted chunks to the EM tape directory only
+when a library exceeds the 8 GiB sort budget (see [[File Formats and Memory]]).
+
+## Damage profile JSON (`dart profile -o`, `fqdup profile --json`)
+
+Both commands write the libtaph profile JSON, byte-identical for the same reads and options. The
+[libtaph JSON field guide](https://github.com/genomewalker/libtaph/blob/main/docs/interpretation.md)
+describes every field. `identity.libtaph_git_sha` records the libtaph build that wrote it.
+
+Status as of 2026-10-20 (v2.0.0, libtaph c3b3a5d):
+
+| Field | Change |
+|---|---|
+| `channels.bulk_damage.bins[].pi_authentic` | New. True when the bin has a damaged-fraction interval (`pi_identified`) and `tau_discriminator.state` is DETECTED. |
+| `channels.bulk_damage.bins[].pi_damaged`, `pi_lo`, `pi_hi` | Now given when the damaged-read d_max clears the largest per-bin δ by 1.96 standard errors. The old `w_length > 0.5` rule no longer applies. |
+| `tau_discriminator.point`, `burial_fingerprint.tau_hat` | Null unless `tau_discriminator.state` is DETECTED. |
+| `channels.bulk_damage.w_length`, `slope_m` | Deprecated. Still written, but not used by anything. `w_length` reads about 0.5 in every library. |
+| `qc.preservation.f_coh`, `evidence`, `score` | Lower than in earlier builds, since the term built from `w_length` is now 0. The preservation tier is not reported; the score is a diagnostic. |
 
 ## Coverage (`ref-stats`)
 
