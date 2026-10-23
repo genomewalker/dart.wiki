@@ -1,6 +1,6 @@
 # Methods and Model
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `e8befa9` and its pinned libtaph `c3b3a5d`.
+> Status as of 2026-10-23: checked line by line against DART release/v2.0.0 `750456e` and its pinned libtaph `c3b3a5d`. Three known issues in the scoring code are marked **Known issue** below; they describe what the code does now, not what it should do.
 
 ## Damage model
 
@@ -22,7 +22,9 @@ $$\widehat d_{\max}=
 \operatorname{clip}_{[0,1]}
 \frac{\sum_r w_r k_r}{\sum_r w_r\sum_{u\in r}\exp(-\lambda d_u)}.$$
 
-$k_r$ counts damage-consistent amino-acid substitutions and the inner sum covers susceptible opportunities. The weight is `gamma_ancient` when that evidence is active, otherwise total `gamma`. Zero-mismatch reads contribute to the denominator. Insufficient weighted evidence leaves the previous amplitude unchanged. This is the implemented ratio estimator; it is not the general exact MLE of a heterogeneous Bernoulli likelihood. It does not rewrite the original fqdup sidecar.
+$k_r$ counts damage-consistent amino-acid substitutions and the inner sum covers susceptible opportunities. The weight is `gamma_ancient` when that evidence is active, otherwise total `gamma`. The update runs only with EM on. The numerator counts reads that have an AGD `p_read` and at least one opportunity; the denominator's decay sum is filled for every annotated read. Insufficient weighted evidence leaves the previous amplitude unchanged. This is the implemented ratio estimator; it is not the general exact MLE of a heterogeneous Bernoulli likelihood. It does not rewrite the original fqdup sidecar.
+
+**Known issue.** The site scorer below uses $q_A=q_M+0.30\,d_{\max}\bar w$, but this ratio omits the 0.30 amino-acid scale and the $q_M$ baseline, so it estimates roughly $0.30\,d+q_M m/\sum\text{decay}$ rather than the scorer's $d_{\max}$. The consistent form would be $\widehat d=(\sum w k-q_M\sum w m)/(0.30\sum w\,\text{decay})$.
 
 Implementation: `src/main.cpp`, `include/dart/theta_d_coordinator.hpp`, `src/cli/cmd_damage_annotate.cpp`; libtaph `profile_reads` and terminal-decay fitting.
 
@@ -94,19 +96,23 @@ The default read prior is 0.10. The additive model does not make its evidence te
 $$\log BF_{\mathrm{terminal}}=
 D\left(\operatorname{logit}p_{\mathrm{read}}-\operatorname{logit}\pi_0\right).$$
 
-$D$ is the library detectability score. The implementation uses this term only when $D>0$ and $p_{\mathrm{read}}>0.01$.
+$D$ is the library detectability score. The implementation uses this term only when $D>0$ and $p_{\mathrm{read}}>0.01$. $\pi_0$ is fixed at 0.10. $p_{\mathrm{read}}$ is libtaph's per-read posterior $\sigma(\ell+\operatorname{logit}\pi_{\mathrm{lib}})$, returned only for libraries whose $\pi$ is DETECTED.
+
+**Known issue.** Because $p_{\mathrm{read}}$ already carries the library prior $\pi_{\mathrm{lib}}$, the term equals $D(\ell+\operatorname{logit}\pi_{\mathrm{lib}}-\operatorname{logit}0.10)$: the library prior enters the Bayes factor, and the read prior $\pi$ is added again in the sum above. The two cancel only when $\pi_{\mathrm{lib}}=0.10$.
 
 ### Substitution-site evidence
 
 For $m$ susceptible opportunities and $k$ damage-consistent substitutions, define the mean decay weight $\bar w=m^{-1}\sum_u\exp(-\lambda d_u)$. In the active amplitude branch,
 
-$$q_A=\operatorname{clip}\left(q_M+0.30\,d_{\max}\bar w\right).$$
+$$q_A=\operatorname{clip}\left(q_M+0.30\,d_{\max}\bar w\right)\quad\text{if }0.30\,d_{\max}>q_M,\ \text{else } q_A=q_M.$$
+
+The decay weight of a position is $\max(e^{-\lambda d_5},e^{-\lambda d_3})$, taken from the end that matches the substitution's susceptibility class. When the decay is missing, $\bar w=0.12$.
 
 The positive contribution is $k\log(q_A/q_M)$. If Channel B is valid, absence evidence contributes
 
 $$w_0(m-k)\log\frac{1-q_A}{1-q_M}.$$
 
-The sum is capped at $\pm s_c$, with defaults $w_0=0.30$ and $s_c=3.0$. Site evidence requires enough susceptible positions. The code also defines a missing-decay fallback and a stored position-weighted-hit fallback when the amplitude branch is unavailable. The modern baseline $q_M$ is estimated from eligible low-damage evidence with prior shrinkage; it is not fixed at the same value for every run.
+The sum is capped at $\pm s_c$, with defaults $w_0=0.30$ and $s_c=3.0$. Site evidence requires enough susceptible positions. The code also defines a missing-decay fallback and a stored position-weighted-hit fallback when the amplitude branch is unavailable. The modern baseline $q_M$ is the posterior mean of a Beta(1, 199) prior updated with pooled $(k, m)$ from two sets of reads, clamped to $[10^{-4}, 0.02]$: reads with a mismatch whose `p_read` is at or below the library's 20% quantile (the cut clamped to 0.02-0.35, widened to the 35% quantile if empty), and reads whose best hit has no mismatch. The zero-mismatch reads are taken only if EM kept them and they are not EM-ambiguous; the `null_p` chance flag does not remove them (it would move $q_M$ and every other read's posterior). It is estimated per run.
 
 ### Identity evidence
 
@@ -121,13 +127,25 @@ Implementation: `include/dart/bayesian_damage_score.hpp` and `src/cli/cmd_damage
 
 ## EM multi-mapping resolution
 
-### Likelihood model
+### Objective: a genuine EM on a surrogate, not a likelihood
 
-The uncalibrated real-reference score has abundance $\phi_j$, reference length $L_j$, bit score $S_{ij}$ and bit-to-natural-log factor $\beta$:
+Read assignment runs EM, with SQUAREM acceleration, on a surrogate mixture objective. Each plain E/M step is the exact EM (minorise-maximise) step for that objective and does not decrease it. The objective is not a normalised likelihood: its real-reference terms are tempered bit-score weights, $2^{S}/\sqrt L$, not densities over $S$. So the responsibilities $\gamma$, and above all the null responsibility $\gamma_{\mathrm{null}}$, are relative assignment weights, not calibrated probabilities. They become close to a normalised two-class mixture only with `--em-calib-model`, which replaces the real term with a fitted true-hit density. That is why the uncalibrated null rejects reads by the separate chance probability `null_p`, below, and not by $\gamma_{\mathrm{null}}$.
+
+The objective is
+
+$$F(\phi)=\sum_i\log\Big[\sum_{j\in\mathcal R_i}\phi_j e^{c_{ij}}+\phi_{\mathrm{null}}e^{\ell_i}\Big],$$
+
+with $c_{ij}$ and $\ell_i$ defined below. The uncalibrated real-reference score has abundance $\phi_j$, reference length $L_j$, bit score $S_{ij}$ and bit-to-natural-log factor $\beta$:
 
 $$b_{ij}=\log\phi_j-\tfrac12\log L_j+\beta S_{ij}.$$
 
-The CLI sets $\beta=\ln2$, maximum iterations 100 and convergence tolerance $10^{-4}$. These override internal struct defaults. A calibration model replaces the raw-bit real term with fitted true-hit density; a null model adds a competing spurious-hit component: a Gumbel per aligned-length bin (edges 4, 7, 10, 13, 17, 25) fitted by the method of moments to the best decoy bit score per decoy query, where the decoys are the reversed proteins of every N-th read (`predict --decoy-every N`), searched with the real search's options (`hits2emi --decoy-hits`, sidecar `<emi>.null`). Reversal keeps length and composition, which the chance-score distribution depends on. With neither loaded, EM requires explicit `--no-null`.
+so $c_{ij}=b_{ij}-\log\phi_j$. The CLI sets $\beta=\ln2$ (fixed, not estimated), forces the $-\tfrac12\log L_j$ length term on, and sets maximum iterations 100 and convergence tolerance $10^{-4}$. These override internal struct defaults. Per-query score normalisation is off when a null model is used.
+
+A calibration model replaces the raw-bit real term with $T\log f_{\mathrm{true}}(S\mid L)$. A null model adds a competing spurious-hit column whose score is
+
+$$\ell_i=\lambda_{\mathrm{null}}\max_{j}\log\mathrm{Gumbel}\big(\beta S_{ij}\mid \mu_b,\beta_b\big),\qquad b=\mathrm{bin}(L^{\mathrm{aln}}_{ij}),\ \lambda_{\mathrm{null}}=1:$$
+
+the best null log-density over the read's alignments, not the density at the best hit. The Gumbel is fitted per aligned-length bin (edges 4, 7, 10, 13, 17, 25; shorter alignments fall in the first bin) by the method of moments ($\beta_b=\sqrt6\,s/\pi$, $\mu_b=\bar x-0.5772\,\beta_b$, sample variance with $n-1$) to the best decoy bit score per decoy query. A bin with fewer than 200 decoy queries uses the fit pooled over all bins. The decoys are the reversed proteins of every N-th read (`predict --decoy-every N`), searched with the real search's options (`hits2emi --decoy-hits`, sidecar `<emi>.null`, raw bit scale, multiplied by $\beta$ at load). Reversal keeps length and composition, which the chance-score distribution depends on. With neither loaded, EM requires explicit `--no-null`.
 
 For real scores $b_{ij}$, the reference-only normalization is
 
@@ -139,7 +157,13 @@ The M-step uses
 
 $$\phi_j\propto\max\left(\phi_{\min},\alpha_0-1+\sum_i\gamma_{ij}\right),$$
 
-followed by normalization including the null coordinate when present. Current defaults are $\alpha_0=1$ and $\phi_{\min}=10^{-10}$. The compact implementation reduces fixed read lanes in deterministic order.
+followed by normalization including the null coordinate when present. Current defaults are $\alpha_0=1$ and $\phi_{\min}=10^{-10}$; the null coordinate gets the same $\alpha_0-1=0$ offset and starts at $\phi_{\mathrm{null}}=0.096$. Since $\alpha_0=1$ there is no prior term and the iteration maximises $F$ itself (not a MAP objective). The compact implementation reduces fixed read lanes in deterministic order.
+
+**Known issue.** The CLI sets `alpha_null = 2` with the intent of flooring the null weight, but neither solver it calls (`tape_em_core`, `compact_em_map`) reads it; only the older `squarem_em` does. $\phi_{\mathrm{null}}$ is floored by $\phi_{\min}$ alone.
+
+### Chance-hit rule and outputs after the EM
+
+With an uncalibrated null, reject bit `1` comes from `null_p`, the chance that a decoy query gets a best hit in the same aligned-length bin scoring at least as high: $w_b\,(1-\exp(-e^{-z}))$ with $z=(S-\mu_b)/\beta_b$ and $w_b$ the share of submitted decoys whose best hit fell in bin $b$; default threshold 0.05. It flags the read (ambiguous for authentication) but does not change `em_keep` or the EM. See [[Spurious-Hit-Filters]]. With `--em-calib-model`, the call is on the log-likelihood ratio instead: reject at LLR ≤ −5, abstain below 0.5. With damage mapping off and a DETECTED library, `gamma_ancient` is computed after the EM as $\gamma\cdot p_{\mathrm{read}}$ against the fixed weights. `--em-checkpoint`/`--resume` restart from a saved fixed point.
 
 ### Damage-aware E-step and the mapping flag
 
@@ -168,9 +192,9 @@ The default method uses $\alpha=\sqrt{\lVert r\rVert^2/\lVert v\rVert^2}$ within
 $$\theta_{\mathrm{acc}}=
 \Pi_\Delta(\theta_0+2\alpha r+\alpha^2v).$$
 
-An E/M stabilization step and an objective evaluation follow. The implementation falls back to $\theta_2$ when the allowed objective-decrease test fails; it does not use the original page's $\theta_1$ fallback. The safeguard permits the configured objective decrement, so strict monotonicity is not guaranteed by its presence alone.
+The step-length bounds start at [1, 1], so the first accelerated step is exactly $\theta_2$; the upper bound grows fourfold whenever $\alpha$ reaches it. An E/M stabilization step and an objective evaluation follow. The implementation falls back to $\theta_2$ when the objective drops by more than 1.0 nat; it does not use the original page's $\theta_1$ fallback. Accelerated steps can therefore lower $F$ by up to 1 nat, so the accelerated sequence is not strictly monotone even though each plain EM step is.
 
-Warm-up defaults to four iterations. Convergence after the minimum iteration count requires both relative objective change $\le 10^{-4}$ and weight-vector change $\le\sqrt{\text{tol}}$. No fixed iteration-count speedup is guaranteed.
+Warm-up defaults to four iterations. The run stops when at least 8 iterations are done, the relative objective change is $\le 10^{-4}$ and $\lVert\Delta\phi_{\mathrm{real}}\rVert_2\le 0.01$ ($\sqrt{\text{tol}}$; the null coordinate is excluded); otherwise at 100 iterations. No fixed iteration-count speedup is guaranteed.
 
 Implementation: `src/em_reassign.cpp` and `include/dart/em_reassign.hpp`.
 
@@ -230,11 +254,11 @@ Implementation: coverage accumulators and calibration in `src/cli/cmd_damage_ann
 
 ## Protein authentication
 
-The primary call uses eligible integer read counts, not gamma-weighted damage probabilities. For damaged count $k$, eligible count $n$, library damaged-read rate $\pi$ and modern background $\epsilon_0$,
+The primary call uses eligible integer read counts, not gamma-weighted damage probabilities. For damaged count $k$ (reads with `p_read > 0.5`), eligible count $n$, library damaged-read rate $\pi$ and modern background $\epsilon_0$,
 
 $$\log LR=k\log(\pi/\epsilon_0)+(n-k)\log((1-\pi)/(1-\epsilon_0)).$$
 
-Defaults are $\epsilon_0=0.02$, alpha=0.05 and a strict damaged-read test `p_read > 0.5`. The call combines the binomial tail with a power/coverage requirement. Read scores, `protein_auth_tier`, filtering and `auth_binom_call` must be interpreted together. The secondary `p_protein_damaged` and its heuristic band are separate from this test.
+Defaults are $\epsilon_0=0.02$, alpha=0.05 and a strict damaged-read test `p_read > 0.5`. The call is the binomial tail test against $\epsilon_0$ combined with a coverage requirement (enough reads for 80% power); the log-LR is reported but does not decide the call. $\pi$ and $\epsilon_0$ are nominal rates: the observed rate of `p_read > 0.5` among truly ancient reads is $\pi$ times the classifier's sensitivity plus its false positives, so the test is calibrated only as far as that classifier is. When the test does not reject $\epsilon_0$, `auth_binom_call` says `modern`; read that as "not shown to be ancient", not as evidence of modern origin. Read scores, `protein_auth_tier`, filtering and `auth_binom_call` must be interpreted together. The secondary `p_protein_damaged` and its heuristic band are separate from this test.
 
 Implementation: `src/cli/cmd_damage_annotate.cpp`. Field meanings are in [[Interpreting Results]].
 
