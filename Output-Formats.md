@@ -1,6 +1,6 @@
 # Output Formats
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `6ddfa79` (libtaph `c3b3a5d`): EM-weighted protein/gene summaries (`eff_reads`), candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
+> Status as of 2026-10-24: checked against DART release/v2.0.0 `122bbc3` (libtaph `c3b3a5d`): EM-weighted protein/gene summaries (`eff_reads`), damaged-read columns and `auth_binom_k/n` counted once per read on its best hit, candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
 
 Column lists below follow the emitted headers. Value interpretation: [[Interpreting Results]].
 
@@ -121,8 +121,11 @@ Columns in emitted order, grouped below:
 
 The same abundance rule applies here: use `eff_reads` (or `assign_eff_reads`), not
 `n_reads`, when comparing protein support. Damage evidence is also weighted by the
-candidate's own `gamma`; the `auth_binom_k` and `auth_binom_n` columns remain integer
-counts of eligible observations, not weighted abundance.
+candidate's own `gamma`. The damaged-read columns (`n_damaged`, `mean_p_damaged`,
+`frac_damaged`, `frac_damaged_all`) and `auth_binom_k`/`auth_binom_n` are integer counts, not
+weighted abundance: each read is counted once, on its best hit, so one damaged read cannot
+authenticate several candidate proteins. `max_p_damaged` and `eff_reads` use every credited
+candidate.
 
 ## `.dcx` interchange (`damage-annotate --dcx`)
 

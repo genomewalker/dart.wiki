@@ -1,6 +1,6 @@
 # Interpreting Results
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `6ddfa79` (libtaph `c3b3a5d`): EM-weighted protein/gene summaries (`eff_reads`), candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
+> Status as of 2026-10-24: checked against DART release/v2.0.0 `122bbc3` (libtaph `c3b3a5d`): EM-weighted protein/gene summaries (`eff_reads`), damaged-read columns and `auth_binom_k/n` counted once per read on its best hit, candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
 
 This page covers read assignment, damage evidence and protein authentication. Schemas: [[Output Formats]]. Flags: [[Command Reference]].
 
@@ -77,7 +77,7 @@ The primary call tests the damaged-read count under a modern background rate. It
 
 | Column | Meaning |
 |--------|---------|
-| `auth_binom_n` | Eligible reads with reference-free AGD evidence; integer counts, not `gamma` weights. |
+| `auth_binom_n` | Eligible reads with reference-free AGD evidence; integer counts, not `gamma` weights. Each read is counted once, on its best hit. |
 | `auth_binom_k` | Of those, reads called damaged (`p_read > --per-read-damage-threshold`, default 0.5). |
 | `auth_binom_logLR` | `k·ln(π/ε₀) + (n−k)·ln((1−π)/(1−ε₀))`: library damaged-read rate π vs modern rate ε₀ (`--modern-damage-rate`, 0.02). |
 | `auth_binom_p_ancient` | `logistic(logLR)`, a flat-prior LR posterior. |
