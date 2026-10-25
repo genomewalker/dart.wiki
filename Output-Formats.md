@@ -1,6 +1,6 @@
 # Output Formats
 
-> Status as of 2026-10-25: checked against feature branch `null-drop-abundance` at `6fa0e9e` (base release/v2.0.0 `122bbc3`, libtaph `c3b3a5d`). The new opt-in abundance filter is awaiting review, not merged into release.
+> Status as of 2026-10-25: checked against feature branch `null-drop-abundance` at `f347cbf` (base release/v2.0.0 `122bbc3`, libtaph `c3b3a5d`). Default null-flagged abundance exclusion is awaiting review, not merged into release.
 
 Column lists below follow the emitted headers. Value interpretation: [[Interpreting Results]].
 
@@ -96,15 +96,20 @@ retained pool lose their mass; DART does not renormalize the remaining weights.
 `--emit-multimap` changes per-read output, not this summary rule. `--no-em` retains
 best-hit assignment instead.
 
-With `--drop-null-flagged --em-null-model FILE`, reads carrying null-reject bit `0x1`
-are excluded from both gene and protein summary inputs. Their contribution disappears
+Whenever a null rule runs, reads carrying null-reject bit `0x1` are excluded by default
+from both gene and protein summary inputs, with explicit or auto-discovered null models.
+Their contribution disappears
 from `n_reads`, `eff_reads`, `assign_*`, coverage, breadth, depth, damaged-read counts and
-`auth_binom_k/n`; a target supported only by those reads has no summary row. The default
-without the flag is unchanged. Margin-only (`0x2`), high-neff-only (`0x4`) and calibrated
+`auth_binom_k/n`; a target supported only by those reads has no summary row.
+`--keep-null-flagged` restores their previous abundance treatment and is a harmless no-op
+without a null model. Margin-only (`0x2`), high-neff-only (`0x4`) and calibrated
 abstain-only (`0x8`) reads keep their existing treatment. Per-read TSV/DCX rows and their
 null fields remain unchanged, as do the modern-baseline pool, library-wide damage
 statistics and `null reject:` diagnostics. The additional `null drop:` line reports actual
-removed read count and EM mass. The explicit null-model argument is required.
+removed read count and EM mass; the opt-out instead prints `null drop: off (--keep-null-flagged)`.
+In the known-content calibration, 52.8% of true 10-12 aa hits were null-flagged and lose
+their credit under the default, alongside chance hits. This short-hit sensitivity cost
+is calibration-specific, not a universal error rate.
 
 ```
 target_id n_reads eff_reads n_damage_reads eff_damage_reads n_ancient n_modern n_undetermined

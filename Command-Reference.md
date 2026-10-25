@@ -1,6 +1,6 @@
 # Command Reference
 
-> Status as of 2026-10-25: checked against feature branch `null-drop-abundance` at `6fa0e9e` (base release/v2.0.0 `122bbc3`, libtaph `c3b3a5d`). The new opt-in abundance filter is awaiting review, not merged into release.
+> Status as of 2026-10-25: checked against feature branch `null-drop-abundance` at `f347cbf` (base release/v2.0.0 `122bbc3`, libtaph `c3b3a5d`). Default null-flagged abundance exclusion is awaiting review, not merged into release.
 
 EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
@@ -279,7 +279,7 @@ The EM uses fixed settings: at most 100 iterations, tolerance 1e-4, bit-score te
 | `--em-calib-model FILE` | — | Calibrated true-hit and null densities from `fit-calib` |
 | `--no-null` | — | Run EM without a null model, also when `<emi>.null` exists |
 | `--null-fdr Q` | `0.05` | Default reject rule: flag a read (bit `1`) when its per-bin target-decoy q-value `null_q` exceeds `Q`. Uncalibrated null only |
-| `--drop-null-flagged` | off | Remove reads with null-reject bit `0x1` from protein/gene abundance, assignment counts, coverage and summary rows. Requires an explicit `--em-null-model FILE`; auto-discovery alone is not sufficient |
+| `--keep-null-flagged` | off | Restore null-reject bit `0x1` reads to protein/gene abundance, assignment counts, coverage and summary inputs. By default they are excluded whenever a null rule ran, including an auto-discovered model. Harmless without a null model |
 | `--null-queries N` | damage index records | Queries searched, the scale of the FDR. Give it when the searched set differs from the predicted proteins |
 | `--null-p-max P` | — | Instead of `--null-fdr`: flag a read when `null_p`, the chance that a decoy query gets a best hit in the same aligned-length bin scoring at least as high, exceeds `P`. Exclusive with `--null-fdr` |
 | `--em-null-tau F` | `0.5` | Calibrated null column only (`--em-calib-model`): reject a read when `gamma_null > tau` |
@@ -289,11 +289,15 @@ for chance hits) is reported as such and runs EM with the null coordinate off, t
 `--no-null`. `--fit-null-from` and `--null-out` were removed in 2.0: use `hits2emi --decoy-hits`
 or `dart null`.
 
-`--drop-null-flagged` does not change the per-read TSV, `.dcx`, the modern-baseline pool,
+Default exclusion does not change the per-read TSV, `.dcx`, the modern-baseline pool,
 library-wide damage statistics or `null reject:` lines. Bits `0x2`, `0x4` and `0x8` alone
 retain their existing treatment. When active, it reports
-`null drop: <reads> reads, <eff> eff_reads removed from abundance` on stderr. These are
+`null drop: <reads> reads, <eff> eff_reads removed from abundance` on stderr. The opt-out
+instead prints `null drop: off (--keep-null-flagged)`. These are
 the reads and EM credit actually removed, not all reads marked by any ambiguity bit.
+In the known-content calibration, 52.8% of true 10-12 aa hits were null-flagged: excluding
+chance hits also loses about half those short true hits. This is a sensitivity tradeoff,
+not a universal error-rate estimate.
 
 The stderr `Null model:` line names the rule and its basis, e.g. `reject per-bin target-decoy q > 0.05`
 or `reject null_p > 0.05`, per submitted decoy or per decoy with a hit when the sidecar lacks the
