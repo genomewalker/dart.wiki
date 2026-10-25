@@ -1,6 +1,6 @@
 # Command Reference
 
-> Status as of 2026-10-25: checked against DART `6082565` on `best-defaults` (based on release/v2.0.0 `992deaa`, libtaph `c3b3a5d`): null-flagged reads are excluded from abundance by default; `--keep-null-flagged` keeps them.
+> Status as of 2026-10-25: checked against DART v2.0.0 (release/v2.0.0 merge `b01731e`, libtaph `c3b3a5d`): null-flagged reads are excluded from abundance by default; `--keep-null-flagged` keeps them.
 
 EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
