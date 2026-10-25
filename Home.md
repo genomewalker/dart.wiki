@@ -1,6 +1,6 @@
 # DART: Damage-Aware Read Translation
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
+> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
 
 DART predicts protein-coding ORFs from ancient DNA reads and annotates protein-search alignments with reference assignments and damage evidence.
 
@@ -16,7 +16,7 @@ Damage-aware prediction uses `--library-profile FILE`, a binary TDM1 damage summ
 
 `--em-use-damage-mapping` opts into the joint damage E-step, including its mixture and ancient responsibilities. Loading damage scores into EMI does not enable that option automatically. Per-read damage scores and the protein-level authentication call are different outputs.
 
-EM requires a null model or explicit `--no-null`. The null comes with the pipeline: `predict --decoy-every 10` writes reversed decoy peptides next to `--fasta-aa`, `hits2emi --decoy-hits` fits them into `<emi>.null`, and `damage-annotate` loads that file by itself (`--em-null-model` or a calibration model override it). EM runs on an `O_DIRECT` tape with or without a null model (only `--em-calib-model` and `--em-use-damage-mapping` run it in memory), so pass `--em-tape-dir` or set `DART_EM_TAPE_DIR` to node-local disk.
+EM requires a null model or explicit `--no-null`. The null comes with the pipeline: `predict --fasta-aa` writes the reversed decoy peptides of every 10th read next to it by default (`--decoy-every N` changes N, `0` turns decoys off), `hits2emi --decoy-hits` fits them into `<emi>.null` (it requires `--decoy-fasta` or `--decoys-submitted`), and `damage-annotate` loads that file by itself (`--em-null-model` or a calibration model override it). EM runs on an `O_DIRECT` tape with or without a null model (only `--em-calib-model` and `--em-use-damage-mapping` run it in memory), so pass `--em-tape-dir` or set `DART_EM_TAPE_DIR` to node-local disk. Reads that the null flags as chance hits are left out of protein and gene abundance by default; `--keep-null-flagged` keeps them.
 
 ## Build and run
 

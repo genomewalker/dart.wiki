@@ -1,6 +1,6 @@
 # Interpreting Results
 
-> Status as of 2026-10-24: checked against DART release/v2.0.0 `122bbc3` (libtaph `c3b3a5d`): EM-weighted protein/gene summaries (`eff_reads`), damaged-read columns and `auth_binom_k/n` counted once per read on its best hit, candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
+> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): EM-weighted protein/gene summaries (`eff_reads`), damaged-read columns and `auth_binom_k/n` counted once per read on its best hit, candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
 
 This page covers read assignment, damage evidence and protein authentication. Schemas: [[Output Formats]]. Flags: [[Command Reference]].
 
@@ -25,7 +25,7 @@ Only step 3 is a protein-level ancient call. A high per-read posterior is eviden
 | `em_keep_threshold` | The keep threshold applied. |
 | `em_margin` | `gamma` of the top reference minus the second (0–1). Near 1 = unambiguous. |
 | `em_ref_neff` | Effective competing real references, `1 / Σ gamma_real²`; real weights are normalized separately from the null. 1 = unique. |
-| `em_ambiguous` | `1` when `em_reject_reason ≠ 0`, `em_margin < 0.5` or `em_ref_neff > 2`. Ambiguous reads still count for abundance, but not as damage or authentication evidence. |
+| `em_ambiguous` | `1` when `em_reject_reason ≠ 0`, `em_margin < 0.5` or `em_ref_neff > 2`. Ambiguous reads are not damage or authentication evidence. Reads flagged by the null (bit `1` of `em_reject_reason`) are also left out of abundance by default (`--keep-null-flagged` keeps them); other ambiguous reads still count for abundance. |
 | `gamma_null` | Responsibility of the null (spurious-hit) component in the EM. Informative with a calibration model; with the uncalibrated decoy null it stays near 0 and does not drive rejection. |
 | `null_p` | Chance probability of the read's best hit: the probability that a decoy query gets a best hit in the same aligned-length bin with at least this bit score. `NA` without a null model or in an unfit bin. Small is good. |
 | `null_q` | Per-bin target-decoy q-value of the best hit: the false discovery rate of keeping this read and every read in its bin that scores at least as high. Above `--null-fdr` (0.05) the read is flagged. `NA` without a hit, in an unfit bin, or under `--null-p-max`. |

@@ -1,6 +1,6 @@
 # File Formats and Memory Usage
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
+> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
 
 ## Inputs and prediction products
 
@@ -51,7 +51,7 @@ provenance:
   created_utc     u64   unix seconds
   n_decoy_queries u64   queries with at least one hit
   n_decoy_hits    u64   rows read
-  n_decoy_submitted u64 decoys submitted to the search, 0 = unknown (version 2 only)
+  n_decoy_submitted u64 decoys submitted to the search, 0 = unknown (version 2 only; hits2emi now requires it, so 0 appears only in older sidecars)
   db_label        str   from --db-label, else empty
   n_inputs        u16
   inputs          n_inputs x { path str, size u64, mtime u64 }

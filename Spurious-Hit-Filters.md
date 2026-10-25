@@ -1,6 +1,6 @@
 # Spurious-Hit Filters
 
-> Status as of 2026-10-23: checked against DART release/v2.0.0 `615fe62` (libtaph `c3b3a5d`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
+> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
 
 These filters describe assignment coverage. They are separate from the EM null model and from protein damage authentication. Neither coverage pattern proves that a hit is true or false.
 
@@ -52,6 +52,10 @@ true hit, so the rule is conservative. `null_q` is `NA` without a hit, in an unf
 A read with `null_q > --null-fdr` (default 0.05) gets reject bit `1` and counts as ambiguous: it
 leaves the authentication evidence, including reads with no mismatch that have no table row, but
 stays in the modern-baseline pool, so `q_modern` and the other reads' posteriors do not move.
+By default it is also left out of protein and gene abundance (`n_reads`, `eff_reads`, coverage,
+the damaged-read counts and `auth_binom_k/n`); `--keep-null-flagged` keeps its credit. The `-o`
+per-read table and `--dcx` are unchanged and still carry `null_q` and `em_reject_reason`. Reads flagged only
+for low margin, high neff or calibrated abstain are not dropped.
 Because `null_q` is in the table, a stricter cutoff is a filter on one run's output.
 
 `--null-p-max P` replaces the FDR with a fixed per-query chance: a read is flagged when
@@ -64,8 +68,9 @@ At the end damage-annotate prints one `null reject:` line per bin. Under the FDR
 reads, the share flagged, `chance` (the chance best hits expected in the bin, `Q · w_b`) and the
 lowest kept bit score (`NA` when nothing in the bin is flagged). Under `--null-p-max` it gives
 `S* = mu_b + beta_b · (−ln(−ln(1 − p/w_b)))`, the score below which the bin flags (`NA` when
-`w_b ≤ p`, so the bin never flags). Record the decoy count (`--decoy-fasta`): without it `w_b` is
-per decoy with a hit, several times larger on a large database.
+`w_b ≤ p`, so the bin never flags). `hits2emi --decoy-hits` requires the decoy count
+(`--decoy-fasta` or `--decoys-submitted`). An older sidecar without it (count `0`) falls back to
+`w_b` per decoy with a hit, several times larger on a large database.
 
 ## Other filters and presets
 
