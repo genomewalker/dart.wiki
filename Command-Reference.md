@@ -1,6 +1,6 @@
 # Command Reference
 
-> Status as of 2026-10-25: checked against DART release/v2.0.0 at merge `d1837bf` (libtaph `c3b3a5d`): null-flagged reads are excluded from abundance by default; `--keep-null-flagged` keeps them.
+> Status as of 2026-10-25: checked against DART `6082565` on `best-defaults` (based on release/v2.0.0 `992deaa`, libtaph `c3b3a5d`): null-flagged reads are excluded from abundance by default; `--keep-null-flagged` keeps them.
 
 EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
@@ -32,7 +32,7 @@ EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20
 
 ```
 reads.fq.gz
-  ├─ dart predict           → predictions.gff, proteins.faa, predictions.agd (+ proteins.decoy.faa with --decoy-every)
+  ├─ dart predict           → predictions.gff, proteins.faa, predictions.agd (+ proteins.decoy.faa by default with --fasta-aa)
   ├─ mmseqs easy-search     → hits.tsv, decoy_hits.tsv  (16-column format, see hits2emi)
   ├─ dart hits2emi          → hits.emi (EMI v7), hits.emi.null (null model from the decoy hits)
   ├─ dart damage-annotate   → annotated.tsv, gene_summary.tsv, protein_summary.tsv, ...
@@ -72,8 +72,8 @@ dart predict -i reads.fq.gz -o predictions.gff --fasta-aa proteins.faa \
 |------|---------|-------------|
 | `-i, --input FILE` | required | Reads (FASTA/FASTQ, `.gz` supported) |
 | `-o, --output FILE` | `predictions.gff` | GFF3 output |
-| `--fasta-aa FILE` | — | Observed protein FASTA (stops as `*`); the search input. With `--decoy-every` also the decoy file: `.decoy` inserted before the extension (`proteins.decoy.faa`, `proteins.decoy.faa.gz`) |
-| `--decoy-every N` | off (`0`) | With `--fasta-aa`: the reversed proteins of every N-th input read go to the decoy file with the id prefix `DECOY_`; search it with the real search's options for `hits2emi --decoy-hits`. 10 is a good value; one null per database and search configuration is enough for a study, so most predict runs need no decoys |
+| `--fasta-aa FILE` | — | Observed protein FASTA (stops as `*`); the search input. Also writes decoys by default (`--decoy-every 10`; `0` disables): `.decoy` inserted before the extension (`proteins.decoy.faa`, `proteins.decoy.faa.gz`) |
+| `--decoy-every N` | `10` with `--fasta-aa` | With `--fasta-aa`: the reversed proteins of every N-th input read go to the decoy file with the id prefix `DECOY_`; search it with the real search's options for `hits2emi --decoy-hits`. `0` opts out; an explicit N wins. `--fasta-aa-masked` alone does not enable decoys. All ORFs of each selected read are written, so the count need not equal ceil(total ORFs/N) |
 | `--fasta-aa-masked FILE` | — | Search-optimised proteins: terminal damage stops as `X` |
 | `--fasta-nt FILE` | — | Nucleotide FASTA |
 | `--fasta-nt-corrected FILE` | — | Damage-corrected nucleotide FASTA |
@@ -152,9 +152,9 @@ query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,
 | `-o, --output FILE` | required | Output EMI v7 |
 | `--damage-index FILE` | — | `.agd` from `predict`: embeds per-read damage scores and alignment damage likelihoods; `d_max`/`lambda` are taken from it unless set |
 | `--d-max F`, `--lambda F` | AGD / `0.3` | Damage parameters stored in the header |
-| `--decoy-hits FILE` | — | Hits of the decoy peptides `predict` wrote (`.tsv` or `.tsv.gz`): per decoy query the best bit score and its aligned length fit a Gumbel per length bin, written to `--null-out`. Rows whose query id lacks `DECOY_` are still taken as decoys when no row has it; the count taken is printed |
+| `--decoy-hits FILE` | — | Hits of the decoy peptides `predict` wrote (`.tsv` or `.tsv.gz`): per decoy query the best bit score and its aligned length fit a Gumbel per length bin, written to `--null-out`. Requires `--decoy-fasta` or `--decoys-submitted N` (> 0). Rows whose query id lacks `DECOY_` are still taken as decoys when no row has it; the count taken is printed |
 | `--decoy-fasta FILE` | — | The decoy FASTA that was searched (plain or `.gz`); its record count is stored as the decoys submitted, the denominator of `null_p` |
-| `--decoys-submitted N` | — | Decoys submitted to the search; wins over `--decoy-fasta`. Without either the sidecar records the count as unknown |
+| `--decoys-submitted N` | — | Decoys submitted to the search; wins over `--decoy-fasta`. One of these two options is required with `--decoy-hits`; omitting both is an error |
 | `--null-out FILE` | `<output>.null` | Where the null sidecar goes; `damage-annotate` looks for `<emi>.null` |
 | `--db-label STR` | — | Database label recorded in the sidecar |
 | `-t, --threads N` | all | Threads |
@@ -314,7 +314,8 @@ With `--em-calib-model`, a read is kept when `log f_true − log f_0 ≥ 0.5`, r
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--d-max F`, `--lambda F` | damage index | Damage parameters; needed only without `--damage-index` |
+| `--d-max F` | damage index | Damage level; needed only without `--damage-index` |
+| `--lambda F` | damage index / EMI / `0.3` | Decay constant (default: from the damage index; 0.3 if absent). Without a damage index the EMI header is used before the fallback; an explicit value wins |
 | `--refine-damage` | off | Re-estimate `d_max` from EM assignments |
 | `--prior-ancient F` / `--auto-prior-ancient` | library π if DETECTED, else `0.10` | Read prior P(ancient) / estimate it from mean `p_read` |
 
