@@ -1,6 +1,6 @@
 # Command Reference
 
-> Status as of 2026-10-25: checked against feature branch `null-drop-abundance` at `f347cbf` (base release/v2.0.0 `122bbc3`, libtaph `c3b3a5d`). Default null-flagged abundance exclusion is awaiting review, not merged into release.
+> Status as of 2026-10-25: checked against DART release/v2.0.0 at merge `d1837bf` (libtaph `c3b3a5d`): null-flagged reads are excluded from abundance by default; `--keep-null-flagged` keeps them.
 
 EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
