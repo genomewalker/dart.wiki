@@ -38,7 +38,7 @@ damage-info file.agd [--json]` prints it.
 ## EMI v7 (`hits2emi`, `hits2emi-stream`, `emi-merge`)
 
 Columnar alignment index read by `damage-annotate` and `ref-stats`. Older v5/v6 files are rejected
-with `not an EMI v7 file`; rebuild them with the current `hits2emi`.
+with `not an EMI v7 file`; rebuild them with `hits2emi`.
 
 Layout: `header | block directory | read degree | read→block | read annotations | block chunks |
 read-name dictionary | reference-name dictionary | footer`. Rows are sorted by read, then bit score
@@ -61,11 +61,11 @@ Per-alignment fields:
 | `dmg_k`, `dmg_m`, `dmg_ll_a`, `dmg_ll_m` | uint16 / float | Alignment damage evidence: damage-consistent hits, opportunities, ancient / modern log-likelihoods |
 | `qaln`, `taln` | string | Aligned query / target sequences |
 
-Coordinates and lengths are 16-bit; do not assume longer values are preserved. `dart emi-verify` checks structural invariants, not biological correctness. Current writers leave per-read annotation arrays empty; retain the matching AGD for annotation.
+Coordinates and lengths are 16-bit (at most 65,535). `dart emi-verify` checks the file structure. The per-read annotation arrays are empty, so keep the matching AGD for `damage-annotate`.
 
 ## Per-read TSV (`damage-annotate -o`)
 
-One row per reported read; reads without a retained assignment need not appear. This is not an audit of every input read:
+One row per reported read; not every input read appears:
 
 ```
 query_id target_id evalue bits fident alnlen total_mismatches damage_consistent non_damage
@@ -82,32 +82,24 @@ gamma gamma_ancient best_hit em_keep em_keep_threshold em_margin em_ref_neff em_
 gamma_null null_p null_q em_reject_reason
 ```
 
-`null_p` is `NA` without a decoy null model or when the read's length bin is unfit.
+`null_p` and `null_q` are `NA` without a decoy null model or when the read's length bin has no fit.
 
 ## Gene summary (`--gene-summary`)
 
 Use `eff_reads` for abundance. With EM enabled, each retained read/reference candidate
 contributes its own responsibility (`gamma`) to that reference; `eff_reads` is their sum.
 `n_reads` counts candidate assignments, not a partition of the input reads: a read can
-count on more than one reference. Candidates below the keep threshold or outside the
-retained pool lose their mass; DART does not renormalize the remaining weights.
+count on more than one reference. Candidates below the keep threshold lose their mass; the remaining weights are not renormalized.
 `--emit-multimap` changes per-read output, not this summary rule. `--no-em` retains
 best-hit assignment instead.
 
-Whenever a null rule runs, reads carrying null-reject bit `0x1` are excluded by default
-from both gene and protein summary inputs, with explicit or auto-discovered null models.
-Their contribution disappears
-from `n_reads`, `eff_reads`, `assign_*`, coverage, breadth, depth, damaged-read counts and
-`auth_binom_k/n`; a target supported only by those reads has no summary row.
-`--keep-null-flagged` restores their previous abundance treatment and is a harmless no-op
-without a null model. Margin-only (`0x2`), high-neff-only (`0x4`) and calibrated
-abstain-only (`0x8`) reads keep their existing treatment. Per-read TSV/DCX rows and their
-null fields remain unchanged, as do the modern-baseline pool, library-wide damage
-statistics and `null reject:` diagnostics. The additional `null drop:` line reports actual
-removed read count and EM mass; the opt-out instead prints `null drop: off (--keep-null-flagged)`.
-In the known-content calibration, 52.8% of true 10-12 aa hits were null-flagged and lose
-their credit under the default, alongside chance hits. This short-hit sensitivity cost
-is calibration-specific, not a universal error rate.
+Reads flagged as chance hits (reject bit `0x1`) are left out of both summaries by default:
+they no longer count in `n_reads`, `eff_reads`, `assign_*`, coverage, the damaged-read counts or
+`auth_binom_k/n`, and a target supported only by such reads gets no row. `--keep-null-flagged`
+keeps them. The other reject bits do not remove reads. The per-read table and `.dcx` still list
+every read with its null fields, and damage-annotate prints a `null drop:` line with the reads
+and EM mass removed. On a test sample of known content, about half of the true 10–12 aa hits
+were dropped this way.
 
 ```
 target_id n_reads eff_reads n_damage_reads eff_damage_reads n_ancient n_modern n_undetermined
@@ -155,15 +147,15 @@ Both commands write the libtaph profile JSON, byte-identical for the same reads 
 [libtaph JSON field guide](https://github.com/genomewalker/libtaph/blob/main/docs/interpretation.md)
 describes every field. `identity.libtaph_git_sha` records the libtaph build that wrote it.
 
-Changes in v2.0.0 (libtaph c3b3a5d):
+Notes on a few fields:
 
-| Field | Change |
+| Field | Note |
 |---|---|
-| `channels.bulk_damage.bins[].pi_authentic` | New. True when the bin has a damaged-fraction interval (`pi_identified`) and `tau_discriminator.state` is DETECTED. |
-| `channels.bulk_damage.bins[].pi_damaged`, `pi_lo`, `pi_hi` | Now given when the damaged-read d_max clears the largest per-bin δ by 1.96 standard errors. The old `w_length > 0.5` rule no longer applies. |
-| `tau_discriminator.point`, `burial_fingerprint.tau_hat` | Null unless `tau_discriminator.state` is DETECTED. |
-| `channels.bulk_damage.w_length`, `slope_m` | Deprecated. Still written, but not used by anything. `w_length` reads about 0.5 in every library. |
-| `qc.preservation.f_coh`, `evidence`, `score` | Lower than in earlier builds, since the term built from `w_length` is now 0. The preservation tier is not reported; the score is a diagnostic. |
+| `channels.bulk_damage.bins[].pi_authentic` | True when the bin has a damaged-fraction interval (`pi_identified`) and `tau_discriminator.state` is DETECTED |
+| `channels.bulk_damage.bins[].pi_damaged`, `pi_lo`, `pi_hi` | Given when the damaged-read d_max clears the largest per-bin δ by 1.96 standard errors |
+| `tau_discriminator.point`, `burial_fingerprint.tau_hat` | Null unless `tau_discriminator.state` is DETECTED |
+| `channels.bulk_damage.w_length`, `slope_m` | Deprecated and carry no information; `w_length` reads about 0.5 in every library |
+| `qc.preservation.f_coh`, `evidence`, `score` | Diagnostics only; no preservation tier is reported |
 
 ## Coverage (`ref-stats`)
 

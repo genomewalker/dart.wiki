@@ -1,6 +1,6 @@
 # Command Reference
 
-EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
+Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
 `dart --help` lists the commands:
 
@@ -63,15 +63,15 @@ dart predict -i reads.fq.gz -o predictions.gff --fasta-aa proteins.faa \
 
 | Flag | Use |
 |------|-----|
-| `--library-profile FILE` | Production: the library-level damage summary sidecar (binary, magic `TDM1`) that fqdup writes at merge/profile time. Its `d_max`, `lambda` and damaged-fraction prior become the authoritative damage gate. |
-| `--allow-self-profile` | Standalone runs: estimate the profile from `-i` itself. Self-profiling is unreliable on deduplicated libraries, which is why it is opt-in. |
+| `--library-profile FILE` | Recommended: the library damage summary (`.tdmg`) from `fqdup profile` or `dart profile`, measured before deduplication. Its `d_max`, `lambda` and damaged-fraction prior set the damage model. |
+| `--allow-self-profile` | Estimate the profile from `-i` itself. Unreliable on deduplicated reads. |
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `-i, --input FILE` | required | Reads (FASTA/FASTQ, `.gz` supported) |
 | `-o, --output FILE` | `predictions.gff` | GFF3 output |
 | `--fasta-aa FILE` | — | Observed protein FASTA (stops as `*`); the search input. Also writes decoys by default (`--decoy-every 10`; `0` disables): `.decoy` inserted before the extension (`proteins.decoy.faa`, `proteins.decoy.faa.gz`) |
-| `--decoy-every N` | `10` with `--fasta-aa` | With `--fasta-aa`: the reversed proteins of every N-th input read go to the decoy file with the id prefix `DECOY_`; search it with the real search's options for `hits2emi --decoy-hits`. `0` opts out; an explicit N wins. `--fasta-aa-masked` alone does not enable decoys. All ORFs of each selected read are written, so the count need not equal ceil(total ORFs/N) |
+| `--decoy-every N` | `10` with `--fasta-aa` | With `--fasta-aa`: the reversed proteins of every N-th input read go to the decoy file with the id prefix `DECOY_`; search it with the real search's options for `hits2emi --decoy-hits`. `0` opts out; an explicit N wins. `--fasta-aa-masked` alone does not enable decoys. All ORFs of each selected read are written |
 | `--fasta-aa-masked FILE` | — | Search-optimised proteins: terminal damage stops as `X` |
 | `--fasta-nt FILE` | — | Nucleotide FASTA |
 | `--fasta-nt-corrected FILE` | — | Damage-corrected nucleotide FASTA |
@@ -83,7 +83,7 @@ dart predict -i reads.fq.gz -o predictions.gff --fasta-aa proteins.faa \
 | `--domain NAME` | `meta` | Codon model: `meta`, `gtdb`, `fungi`, `plant`, `protozoa`, `invertebrate`, `mammal`, `vertebrate`, `viral` |
 | `--min-length N` | `30` | Minimum read length (nt) |
 | `--orf-min-aa N` | `10` | Minimum ORF length (aa) |
-| `--no-adaptive` | — | Disable adaptive ORF selection (emit all 6 frames). Adaptive selection is the default; the old `--adaptive` flag was removed. |
+| `--no-adaptive` | — | Disable adaptive ORF selection (emit all 6 frames) |
 | `--no-damage` | — | Disable damage detection |
 | `--no-aggregate` | — | Disable two-pass damage aggregation |
 | `--damage-only` | — | Damage detection only, no gene prediction |
@@ -124,8 +124,7 @@ dart profile -1 R1.fq.gz -2 R2.fq.gz -o profile.json      # paired raw reads
 | `--subst-in FILE[,FILE]` | — | fqdup merge `.bsubst` files |
 | `--no-oxog` | off | Skip the 8-oxoG channels |
 
-DART 2.0 replaced the old `dart profile` output: `--domain` and `-v` were removed, and the JSON
-now has the libtaph layout (`identity`, `qc`, `library_call`, `channels`, `characterization`,
+The JSON has the libtaph layout (`identity`, `qc`, `library_call`, `channels`, `characterization`,
 `diagnostics`).
 
 ---
@@ -160,9 +159,9 @@ query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits,
 | `--streaming` | — | Force bounded-memory parsing (again the parse only) |
 | `-v` | — | Verbose |
 
-The parse writes a temporary `<out>.v6.tmp` next to the output, which is re-encoded as v7 and
-removed. The v7 step materializes rows and alignment strings for sorting; neither `--memory` nor `--streaming` caps that allocation. Use `hits2emi-stream` for MMseqs2 database inputs.
-`aln_len` is stored as `max(q span, t span) + 1`, the same as `hits2emi-stream`.
+`hits2emi` writes a temporary `<out>.v6.tmp` next to the output and removes it when done. Sorting
+holds all rows in memory whatever `--memory` and `--streaming` say; for large searches use
+`hits2emi-stream`.
 
 ---
 
@@ -180,8 +179,7 @@ dart hits2emi-stream <targetDB> <out.emi> <threads> <manifest> [d_max=0.0] [lamb
 - `ring`: reorder window in blocks (`0` = auto, `3 × threads + 4`).
 - Per-read annotations are left empty; `damage-annotate` reads them from `--damage-index`.
 
-Arguments are positional; `--help` prints the usage (running it without arguments prints the usage
-line and exits 2).
+Arguments are positional; `--help` prints the usage.
 
 The stream writer takes no decoy hits. Fit the null for its EMI with `dart null -o out.emi.null decoy_hits.tsv`
 (section `dart null`); `damage-annotate` then finds `out.emi.null` next to the EMI.
@@ -236,7 +234,7 @@ Column meanings for every output are in [[Interpreting Results]].
 | Requirement | Flags |
 |-------------|-------|
 | **Null choice**, when EM is on. Without a null, absent-source reads can be assigned to a homolog. | In order: `--em-calib-model FILE` (includes a null), `--em-null-model FILE`, `<emi>.null` next to the input EMI (written by `hits2emi --decoy-hits` or `dart null`), or explicit `--no-null`. |
-| **EM tape directory**, when EM runs on the streaming tape path: EM on (the default) with no `--em-calib-model` and no `--em-use-damage-mapping`, with or without a null model (the null adds one double per read to the tape path). Only the calibrated and damage-in-mapping configurations run EM in memory and need no tape. | `--em-tape-dir DIR` or `DART_EM_TAPE_DIR` (the flag wins). Use node-local disk supporting `O_DIRECT`; filesystem support depends on the mount, not the directory name. The run creates and removes a unique subdirectory. |
+| **EM tape directory**, whenever EM runs on the tape: the default, unless `--em-calib-model` or `--em-use-damage-mapping` is set | `--em-tape-dir DIR` or `DART_EM_TAPE_DIR` (the flag wins), on a local disk that supports `O_DIRECT` (not NFS or tmpfs). The run creates and removes its own subdirectory. |
 
 `dart damage-annotate --help` lists the options most runs need. `--help-all` lists every supported option. The tables below follow `--help-all`.
 
@@ -287,15 +285,11 @@ for chance hits) is reported as such and runs EM with the null coordinate off, t
 `--no-null`. `--fit-null-from` and `--null-out` were removed in 2.0: use `hits2emi --decoy-hits`
 or `dart null`.
 
-Default exclusion does not change the per-read TSV, `.dcx`, the modern-baseline pool,
-library-wide damage statistics or `null reject:` lines. Bits `0x2`, `0x4` and `0x8` alone
-retain their existing treatment. When active, it reports
-`null drop: <reads> reads, <eff> eff_reads removed from abundance` on stderr. The opt-out
-instead prints `null drop: off (--keep-null-flagged)`. These are
-the reads and EM credit actually removed, not all reads marked by any ambiguity bit.
-In the known-content calibration, 52.8% of true 10-12 aa hits were null-flagged: excluding
-chance hits also loses about half those short true hits. This is a sensitivity tradeoff,
-not a universal error-rate estimate.
+Flagged reads leave gene and protein abundance by default (see [[Output Formats]]). The per-read
+table and `.dcx` keep them, and stderr reports
+`null drop: <reads> reads, <eff> eff_reads removed from abundance`, or
+`null drop: off (--keep-null-flagged)`. On a test sample of known content, about half of the true
+10–12 aa hits were dropped this way; pass `--keep-null-flagged` when very short peptides matter.
 
 The stderr `Null model:` line names the rule and its basis, e.g. `reject per-bin target-decoy q > 0.05`
 or `reject null_p > 0.05`, per submitted decoy or per decoy with a hit when the sidecar lacks the
@@ -317,7 +311,7 @@ With `--em-calib-model`, a read is kept when `log f_true − log f_0 ≥ 0.5`, r
 | `--refine-damage` | off | Re-estimate `d_max` from EM assignments |
 | `--prior-ancient F` / `--auto-prior-ancient` | library π if DETECTED, else `0.10` | Read prior P(ancient) / estimate it from mean `p_read` |
 
-Model parameters. Their defaults set the output columns, so change them only with a reason:
+Scoring parameters:
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -391,9 +385,8 @@ dart ref-stats --hits hits.tsv --sample SAMPLE --out SAMPLE.cov.tsv
 | `--trim` | off | x-filter-comparable breadth: ignore `ceil(mean target span) + 10` positions at each end, still divide by the full length |
 | `--threads N` | all | Threads for EMI block decoding |
 
-Output columns are in [[Output Formats]]. With `--emi`, a background thread reads the file
-sequentially to keep NFS readahead working; this fills the page cache with the whole file, so run
-one large library per node.
+Output columns are in [[Output Formats]]. With `--emi`, the whole file is read into the page
+cache, so run one large library per node.
 
 ---
 
