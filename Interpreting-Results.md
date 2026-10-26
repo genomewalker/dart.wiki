@@ -30,9 +30,9 @@ Only step 3 is a protein-level ancient call. A high per-read posterior is eviden
 | `em_reject_reason` | Bitmask, `0` = kept. `1` chance hit: `null_q > --null-fdr` (or `null_p > --null-p-max`) with the decoy null (`<emi>.null` or `--em-null-model`), or, with `--em-calib-model`, LLR ≤ −5 (or `gamma_null > --em-null-tau` without an LLR); `2` low margin; `4` high `neff`; `8` abstain (calibrated runs only): the evidence cannot separate a true hit from the null (LLR between the reject and keep thresholds). Values add, e.g. `6` = low margin + high neff. On the uncalibrated null path a `1` flags the read but leaves `em_keep` unchanged. |
 
 Without a loaded null or calibration model, explicit `--no-null` runs have no null component: `gamma_null` is uninformative and bits `1` and `8`
-cannot fire (`cmd_damage_annotate.cpp`), so reads from proteins absent from the database can be force-mapped to a homolog. The same holds for
+cannot fire, so reads from proteins absent from the database can be force-mapped to a homolog. The same holds for
 a `<emi>.null` in which no bin is fitted (the stderr `Null model:` line says `0 own, 0 pooled, 6 unfit of 6 bins`). Use the decoy null (`hits2emi --decoy-hits`,
-`dart null`) or a calibration model when absent-source reads are part of the intended analysis.
+`dart null`) or a calibration model whenever the sample may contain proteins missing from the database.
 
 **Abundance is soft credit.** With EM enabled, protein and gene summaries credit each
 retained candidate to its own reference, weighted by that candidate's `gamma`. Use
@@ -53,7 +53,7 @@ posterior = logistic( logit(prior) + logBF_terminal + logBF_sites + logBF_identi
 
 | Column | Meaning |
 |--------|---------|
-| `p_read` | Stored reference-free terminal-damage score from AGD; its prior handling depends on library state. Inspect the library gate before interpreting it as a posterior. |
+| `p_read` | Reference-free terminal-damage score from the AGD. A posterior when the library's π is DETECTED, otherwise a prior-free ranking score. |
 | `logBF_terminal` | Evidence from `p_read`, scaled by the sample's damage detectability. Zero when `p_read ≤ 0.01` or damage is undetectable. |
 | `logBF_sites` | Evidence from damage-consistent substitutions (C→T / G→A classes) over susceptible positions; capped at ±`--site-cap` (3.0), absence evidence tempered by `--w0` (0.3). |
 | `logBF_identity` | `20 × (fident − 0.90)`, clamped to ±5. |
@@ -67,11 +67,9 @@ posterior = logistic( logit(prior) + logBF_terminal + logBF_sites + logBF_identi
 | `bpa`, `z_bpa`, `length_bin` | Bits per aligned residue, its z-score within the read-length bin, and the bin (0: < 25 aa, 1: < 40, 2: < 60, 3: ≥ 60). |
 | `ox_hits`, `ox_total`, `ox_fraction` | Gly→Cys substitutions / glycine positions: an oxidative-damage proxy, separate from deamination. |
 
-The tier records which inputs contributed evidence; it is not a guarantee of correctness. Inspect the individual terms and library state alongside the posterior.
-
 ## 3. Protein authentication (`--protein-summary`)
 
-The primary call tests the damaged-read count under a modern background rate. It uses eligible read records (`em_keep = 1`, non-ambiguous, with AGD evidence). The implementation treats these as independent observations; the count is not proof of molecular independence.
+The primary call tests the damaged-read count under a modern background rate. It uses eligible read records (`em_keep = 1`, non-ambiguous, with AGD evidence). Reads are treated as independent observations.
 
 | Column | Meaning |
 |--------|---------|
@@ -90,7 +88,7 @@ The primary call tests the damaged-read count under a modern background rate. It
 with a positive usable point. If the library has no usable pi, `damage-annotate` prints
 `[libtaph gate] WARNING: library pi.state=N has no usable pi — every protein fails the damage gate
 (library_not_authenticatable)` and no protein can be called ancient. Per-read posteriors are still
-written. Use the library profile appropriate to the reads. A supplied sidecar can also carry an abstain state; its presence alone does not authenticate the library.
+written. A supplied library profile can itself carry an abstain state.
 
 **Filters.** A protein fails (`*_filtered`, `filter_fail`) when it has fewer than `--min-reads` (3),
 breadth < `--min-breadth` (0.10), depth < `--min-depth` (0.5), fewer than `--min-distinct-starts`
@@ -106,19 +104,16 @@ breadth < `--min-breadth` (0.10), depth < `--min-depth` (0.5), fewer than `--min
 
 `breadth` is covered positions / reference length (0–1) for one sample; `depth_mean` is aligned
 target residues / covered positions; `avg_identity` is the mean alignment identity. With `--trim`,
-`ceil(mean target span) + 10` positions at each end are ignored (still divided by the full length),
-using the implementation's interval convention. Coverage is per library; compare
-libraries explicitly rather than pooling them.
+`ceil(mean target span) + 10` positions at each end are ignored (still divided by the full length).
+Run it once per library.
 
 ## Reading the profile JSON
 
-DART doesn't read these fields, but they are the ones people tend to quote from a profile.
+DART does not read these fields; they come from `dart profile` or `fqdup profile`.
 
 - **`pi_authentic`** (per length bin) says whether that bin's damaged fraction (`pi_damaged`,
   `pi_lo`, `pi_hi`) can be read as the fraction of damaged reads. It needs both a split
-  interval and a DETECTED `tau_discriminator`. The tau cutoffs (35 and 80 bp) were calibrated
-  on three labelled libraries. Check tau against libraries whose damage status you already know
-  before you rely on the flag.
+  interval and a DETECTED `tau_discriminator`. The tau cutoffs (35 and 80 bp) are provisional.
 - **tau length.** `tau_discriminator.point` and `burial_fingerprint.tau_hat` are null when tau
   is not DETECTED. In that case the likelihood is flat from 10 to 400 bp, so any single number
   would mean little.
@@ -144,4 +139,4 @@ The [libtaph JSON field guide](https://github.com/genomewalker/libtaph/blob/main
 
 `predict` applies these values before scoring reads and writes per-read evidence plus a scalar subset into AGD. `damage-annotate` consumes AGD, not the original JSON or TDM1 file: it uses stored read evidence, amplitude/detectability and library prior/state for the outputs above. Oxidation and depurination registry calls, QC tables, confidence intervals and other JSON diagnostics are not imported as authentication evidence.
 
-An unavailable `pi_damaged_point = -1` is not a numerical prior. With no surviving positive profile prior, the protein tier is `no_library` and primary authentication is undetermined; a positive prior with an unusable `pi_state` instead yields `unauthenticatable`. Current `DamageSummary::apply_to` leaves the existing profile prior unchanged for a negative value. Because prediction can self-profile before applying the sidecar, inspect the resulting AGD prior/state and `protein_auth_tier`: the sidecar sentinel alone does not guarantee `no_library`.
+An unavailable `pi_damaged_point = -1` is not a numerical prior. With no surviving positive profile prior, the protein tier is `no_library` and primary authentication is undetermined; a positive prior with an unusable `pi_state` instead yields `unauthenticatable`. A negative value leaves the existing profile prior unchanged, and prediction can self-profile before applying the sidecar, so check the AGD prior and state and `protein_auth_tier` rather than the sidecar value.

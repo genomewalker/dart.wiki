@@ -1,6 +1,6 @@
 # Spurious-Hit Filters
 
-These filters describe assignment coverage. They are separate from the EM null model and from protein damage authentication. Neither coverage pattern proves that a hit is true or false.
+These filters describe assignment coverage. They are separate from the EM null model and from protein damage authentication.
 
 ## Positional score
 
@@ -26,8 +26,6 @@ An explicit `--min-terminal-ratio` is preserved, including zero. For example, th
 dart damage-annotate --emi hits.emi --damage-index predictions.agd \
   --auto-calibrate-spurious --min-terminal-ratio 0 -o annotated.tsv
 ```
-
-Auto-calibration itself neither guarantees a false-discovery rate nor accounts for every preservation bias.
 
 ## Chance-hit rule (`null_q`, `null_p`)
 
@@ -83,4 +81,4 @@ lowest kept bit score (`NA` when nothing in the bin is flagged). Under `--null-p
 
 DART 2.0 removed `--preset`. To get the old settings, pass the flags yourself. Loose (exploratory, not an authentication verdict): `--min-reads 1 --min-breadth 0 --min-depth 0 --min-damage-sites 1 --min-informative-reads 1 --max-single-molecule-frac 1 --min-distinct-starts 0`. Strict: `--min-reads 5 --min-breadth 0.2 --min-depth 1.0 --min-damage-sites 5 --auto-calibrate-spurious`.
 
-A protein can retain its secondary damage probability while failing the filters; inspect `pass_mapping_filter`, `filter_fail` and `protein_auth_tier`. Low coverage is not evidence of modern origin. Choose filters from the intended analysis and evaluate their effect rather than selecting them by a damage-percentage or taxonomic shortcut.
+A protein can retain its secondary damage probability while failing the filters; inspect `pass_mapping_filter`, `filter_fail` and `protein_auth_tier`. Low coverage is not evidence of modern origin.

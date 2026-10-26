@@ -46,15 +46,15 @@ where the preimage comprises the convertible sense codons. libtaph compares term
 
 ### Joint interpretation
 
-A terminal enrichment accompanied by compatible conversion evidence supports deamination. Conflicting or insufficient evidence can produce artifact or abstain states. The live libtaph gate also uses strand/shape, co-occurrence and codon-control evidence; its `pi.state` is not determined by a two-row “both channels fired” rule.
+A terminal enrichment accompanied by compatible conversion evidence supports deamination. Conflicting or insufficient evidence can produce artifact or abstain states. The libtaph gate also uses strand/shape, co-occurrence and codon-control evidence, so `pi.state` is more than a both-channels rule.
 
-The profile carries `damage_validated`, `damage_artifact`, `channel_b_valid` and the confidence state separately. DART's annotation detectability function returns zero for nonpositive amplitude or artifact flags, attenuates a positive but Channel-B-invalid signal, and combines shift, decay evidence and amplitude when validation succeeds. Thus an invalid Channel B is not universally equivalent to zeroing every downstream score.
+The profile carries `damage_validated`, `damage_artifact`, `channel_b_valid` and the confidence state separately. DART's annotation detectability function returns zero for nonpositive amplitude or artifact flags, attenuates a positive but Channel-B-invalid signal, and combines shift, decay evidence and amplitude when validation succeeds.
 
 Implementation: pinned libtaph `damage_estimation_finalize_decay.cpp` and `read_ancient_llr.cpp`; DART `include/dart/bayesian_damage_score.hpp`.
 
 ## Per-read damage scoring
 
-Prediction builds terminal observations from the read itself. At the 5′ end C/T are eligible observations; the 3′ end uses G/A for ds and C/T for ss. The current DART adapter skips position zero at the 3′ end to match the fitting domain.
+Prediction builds terminal observations from the read itself. At the 5′ end C/T are eligible observations; the 3′ end uses G/A for ds and C/T for ss. DART skips position zero at the 3′ end to match the fitting domain.
 
 For an eligible site with damage-allele indicator $x_p$, libtaph accumulates
 
@@ -65,13 +65,13 @@ x_p\log\frac{q_{a,e}(p)}{q_{m,e}}+
 
 with $q_{m,e}=b_e$ and $q_{a,e}(p)=b_e+(1-b_e)A\exp(-\lambda_e p)$, clamped away from zero and one. Each end uses its own fitted shape when available. The ranking amplitude uses the library's fitted end/co-occurrence amplitudes; its fallback scale is not a reported prevalence.
 
-The combined score is $\ell=\ell_{5'}+\rho\ell_{3'}$, with $\rho=1$ for ds and $\rho=0.5$ for ss in the current kernel. The ss factor is an approximation for dependent ends, not a joint two-end model.
+The combined score is $\ell=\ell_{5'}+\rho\ell_{3'}$, with $\rho=1$ for ds and $\rho=0.5$ for ss. The ss factor is an approximation for dependent ends, not a joint two-end model.
 
 For a DETECTED library with prior $\pi$, libtaph supplies
 
 $$p_{\mathrm{read}}=\sigma(\ell+\operatorname{logit}\pi).$$
 
-When that posterior is withheld, DART stores $\sigma(\ell)$ as a finite ranking score. That fallback must not be read as a calibrated ancient-read probability. The AGD stores a quantized per-read value; annotation later uses the library state to interpret it. There is no current multiplicative `gamma_B` rule.
+When that posterior is withheld, DART stores $\sigma(\ell)$ as a finite ranking score. That fallback must not be read as a calibrated ancient-read probability. The AGD stores a quantized per-read value; annotation later uses the library state to interpret it.
 
 Implementation: `include/dart/libtaph_damage.hpp`, `src/damage_index_writer.cpp`; pinned libtaph `read_ancient_llr.hpp` and `read_ancient_llr.cpp`.
 
@@ -85,7 +85,7 @@ $$\operatorname{logit}P=
 \log BF_{\mathrm{sites}}+
 \log BF_{\mathrm{identity}}.$$
 
-The read prior $\pi$ is the library's own $\pi$ (libtaph `pi.point`) when the library's $\pi$ is DETECTED, and 0.10 otherwise; `--prior-ancient` or `--auto-prior-ancient` replace it. The additive model does not make its evidence terms independent by construction.
+The read prior $\pi$ is the library's own $\pi$ (libtaph `pi.point`) when the library's $\pi$ is DETECTED, and 0.10 otherwise; `--prior-ancient` or `--auto-prior-ancient` replace it. The terms are added as if independent.
 
 ### Terminal evidence
 
@@ -121,7 +121,7 @@ Implementation: `include/dart/bayesian_damage_score.hpp` and `src/cli/cmd_damage
 
 ## EM multi-mapping resolution
 
-### Objective: a genuine EM on a surrogate, not a likelihood
+### Objective
 
 Read assignment runs EM, with SQUAREM acceleration, on a surrogate mixture objective. Each plain E/M step is the exact EM (minorise-maximise) step for that objective and does not decrease it. The objective is not a normalised likelihood: its real-reference terms are tempered bit-score weights, $2^{S}/\sqrt L$, not densities over $S$. So the responsibilities $\gamma$, and above all the null responsibility $\gamma_{\mathrm{null}}$, are relative assignment weights, not calibrated probabilities. They become close to a normalised two-class mixture only with `--em-calib-model`, which replaces the real term with a fitted true-hit density. That is why the uncalibrated null rejects reads by the separate chance probability `null_p`, below, and not by $\gamma_{\mathrm{null}}$.
 
@@ -133,7 +133,7 @@ with $c_{ij}$ and $\ell_i$ defined below. The uncalibrated real-reference score 
 
 $$b_{ij}=\log\phi_j-\tfrac12\log L_j+\beta S_{ij}.$$
 
-so $c_{ij}=b_{ij}-\log\phi_j$. The CLI sets $\beta=\ln2$ (fixed, not estimated), forces the $-\tfrac12\log L_j$ length term on, and sets maximum iterations 100 and convergence tolerance $10^{-4}$. These override internal struct defaults. Per-query score normalisation is off when a null model is used.
+so $c_{ij}=b_{ij}-\log\phi_j$. The CLI sets $\beta=\ln2$ (fixed, not estimated), forces the $-\tfrac12\log L_j$ length term on, and sets maximum iterations 100 and convergence tolerance $10^{-4}$. Per-query score normalisation is off when a null model is used.
 
 A calibration model replaces the raw-bit real term with $T\log f_{\mathrm{true}}(S\mid L)$. A null model adds a competing spurious-hit column whose score is
 
@@ -151,7 +151,7 @@ The M-step uses
 
 $$\phi_j\propto\max\left(\phi_{\min},\alpha_0-1+\sum_i\gamma_{ij}\right),$$
 
-followed by normalization including the null coordinate when present. Current defaults are $\alpha_0=1$ and $\phi_{\min}=10^{-10}$. The null coordinate has its own Dirichlet parameter $\alpha_{\mathrm{null}}=2$, so its update is $\phi_{\mathrm{null}}\propto\max(\phi_{\min},\,1+\sum_i\gamma_{i,\mathrm{null}})$ and the null weight cannot collapse to zero; it starts at 0.096. The iteration therefore maximises $F+(\alpha_{\mathrm{null}}-1)\log\phi_{\mathrm{null}}$, a MAP objective in the null coordinate only, and the SQUAREM safeguard and stopping rule use that objective. The compact implementation reduces fixed read lanes in deterministic order.
+followed by normalization including the null coordinate when present. Defaults are $\alpha_0=1$ and $\phi_{\min}=10^{-10}$. The null coordinate has its own Dirichlet parameter $\alpha_{\mathrm{null}}=2$, so its update is $\phi_{\mathrm{null}}\propto\max(\phi_{\min},\,1+\sum_i\gamma_{i,\mathrm{null}})$ and the null weight cannot collapse to zero; it starts at 0.096. The iteration therefore maximises $F+(\alpha_{\mathrm{null}}-1)\log\phi_{\mathrm{null}}$, a MAP objective in the null coordinate only, and the SQUAREM safeguard and stopping rule use that objective. Reads are reduced in a fixed order, so repeated runs give the same result.
 
 ### Chance-hit rule and outputs after the EM
 
@@ -166,13 +166,11 @@ s^m_{ij}=b_{ij}+\log(1-p_i)+\ell^m_{ij}.$$
 
 Normalization across references and both components gives $\gamma_{ij}=\gamma^a_{ij}+\gamma^m_{ij}$. If a damage factor is constant across candidates for a read, it cannot discriminate their reference assignments. The CLI checks within-read damage variation when alignment likelihood columns are unavailable.
 
-The option controls the joint damage E-step's mixture handling and ancient responsibilities. Read assignment, ancient responsibility and downstream protein authentication are distinct outputs; interpret each using its documented evidence and library-state gates.
-
-Implementation: `src/cli/cmd_damage_annotate.cpp`, `src/em_reassign.cpp` and `include/dart/em_reassign.hpp`. `src/em_index.cpp` contains an older indexed solver but is not the solver called by this CLI path.
+Implementation: `src/cli/cmd_damage_annotate.cpp`, `src/em_reassign.cpp` and `include/dart/em_reassign.hpp`.
 
 ### SQUAREM acceleration
 
-SQUAREM remains inside both `compact_em_map` and `tape_em_core`. Extracting or replacing the older `squarem_em` entry point did not remove acceleration.
+Both EM back ends, `compact_em_map` and `tape_em_core`, use SQUAREM.
 
 Let $M$ denote an E/M update. After plain-EM warm-up, form
 
@@ -184,15 +182,15 @@ The default method uses $\alpha=\sqrt{\lVert r\rVert^2/\lVert v\rVert^2}$ within
 $$\theta_{\mathrm{acc}}=
 \Pi_\Delta(\theta_0+2\alpha r+\alpha^2v).$$
 
-The step-length bounds start at [1, 1], so the first accelerated step is exactly $\theta_2$; the upper bound grows fourfold whenever $\alpha$ reaches it. An E/M stabilization step and an objective evaluation follow. The implementation falls back to $\theta_2$ when the objective drops by more than 1.0 nat; it does not use the original page's $\theta_1$ fallback. Accelerated steps can therefore lower $F$ by up to 1 nat, so the accelerated sequence is not strictly monotone even though each plain EM step is.
+The step-length bounds start at [1, 1], so the first accelerated step is exactly $\theta_2$; the upper bound grows fourfold whenever $\alpha$ reaches it. An E/M stabilization step and an objective evaluation follow. DART falls back to $\theta_2$ when the objective drops by more than 1.0 nat, so accelerated steps can therefore lower $F$ by up to 1 nat, so the accelerated sequence is not strictly monotone even though each plain EM step is.
 
-Warm-up defaults to four iterations. The run stops when at least 8 iterations are done, the relative objective change is $\le 10^{-4}$ and $\lVert\Delta\phi_{\mathrm{real}}\rVert_2\le 0.01$ ($\sqrt{\text{tol}}$; the null coordinate is excluded); otherwise at 100 iterations. No fixed iteration-count speedup is guaranteed.
+Warm-up defaults to four iterations. The run stops when at least 8 iterations are done, the relative objective change is $\le 10^{-4}$ and $\lVert\Delta\phi_{\mathrm{real}}\rVert_2\le 0.01$ ($\sqrt{\text{tol}}$; the null coordinate is excluded); otherwise at 100 iterations.
 
 Implementation: `src/em_reassign.cpp` and `include/dart/em_reassign.hpp`.
 
 ### Available CLI configurations
 
-| Configuration | Current behavior |
+| Configuration | Behavior |
 |---|---|
 | Default mapping flag off | Does not opt into the joint damage E-step |
 | `--em-use-damage-mapping` | Enables joint damage-mixture handling and ancient responsibilities when suitable evidence is available |
@@ -200,14 +198,10 @@ Implementation: `src/em_reassign.cpp` and `include/dart/em_reassign.hpp`.
 | `--em-calib-model` | Uses calibrated true/null score densities |
 | Tape configuration: no `--em-calib-model`, no `--em-use-damage-mapping`, with or without a null | `O_DIRECT` input tape and `tape_em_core` (the null column scored from one per-read density) |
 | Other supported EM configurations | `compact_em_map` |
-| `--em-streaming` | Rejected by the parser |
-| `--coverage-em` | Rejected before solving |
-
-The coverage-aware outer-loop functions still exist in `src/coverage_em.cpp`, where they call the older `squarem_em`, but the CLI refuses this configuration. Coverage quality filters below remain available.
 
 ## Frame scoring
 
-Prediction evaluates six strand/frame hypotheses and can emit multiple ORF fragments. It does not use the old table of fixed codon, stop, hexamer, amino-acid-composition and GC3 percentage weights.
+Prediction evaluates six strand/frame hypotheses and can emit multiple ORF fragments.
 
 The codon scorer marginalizes over possible ancestral codons:
 
@@ -215,12 +209,12 @@ $$P(c_{\mathrm{observed}}\mid H)=
 \sum_{c_{\mathrm{ancestor}}}P(c_{\mathrm{ancestor}}\mid H)
 P(c_{\mathrm{observed}}\mid c_{\mathrm{ancestor}},\delta).$$
 
-Damage parameters come from the library profile. The coding score uses codon/hexamer evidence; the rank also includes contrast against a wrong-frame null. Current stop handling uses a mixture cost,
+Damage parameters come from the library profile. The coding score uses codon/hexamer evidence; the rank also includes contrast against a wrong-frame null. Stop handling uses a mixture cost,
 
 $$C_{\mathrm{stop}}=-\log\left[p_{\mathrm{stop}}e^{-0.15}+
 (1-p_{\mathrm{stop}})e^{-3.0}\right],$$
 
-rather than the old multiplicative penalty table. Stop probabilities combine profile and per-read evidence with the implementation's floor and cap. Rescued codons contribute ancestral coding evidence, and masked search proteins can cross a rescued stop while observed proteins retain their observed form.
+Stop probabilities combine profile and per-read evidence, with a floor and a cap. Rescued codons contribute ancestral coding evidence, and masked search proteins can cross a rescued stop while observed proteins retain their observed form.
 
 For an ORF, the implementation combines average coding evidence, a $\log(\mathrm{length}+1)$ bonus and stop-related costs. `rank_score` includes the contrastive bonus; it drives ordering and the GFF coding-score transformation. It is not the protein's ancient probability.
 
@@ -230,7 +224,7 @@ Implementation: `src/frame_selector.cpp`, `include/dart/unified_codon_scorer.hpp
 
 ## Coverage quality filters
 
-These are filters on reference support, not the rejected coverage-aware EM outer loop.
+These filter references by how the reads cover them.
 
 The positional score is
 
@@ -250,7 +244,7 @@ The primary call uses eligible integer read counts, not gamma-weighted damage pr
 
 $$\log LR=k\log(\pi/\epsilon_0)+(n-k)\log((1-\pi)/(1-\epsilon_0)).$$
 
-Defaults are $\epsilon_0=0.02$, alpha=0.05 and a strict damaged-read test `p_read > 0.5`. The call is the binomial tail test against $\epsilon_0$ combined with a coverage requirement (enough reads for 80% power); the log-LR is reported but does not decide the call. $\pi$ and $\epsilon_0$ are nominal rates: the observed rate of `p_read > 0.5` among truly ancient reads is $\pi$ times the classifier's sensitivity plus its false positives, so the test is calibrated only as far as that classifier is. When the test does not reject $\epsilon_0$, `auth_binom_call` says `modern`; read that as "not shown to be ancient", not as evidence of modern origin. Read scores, `protein_auth_tier`, filtering and `auth_binom_call` must be interpreted together. The secondary `p_protein_damaged` and its heuristic band are separate from this test.
+Defaults are $\epsilon_0=0.02$, alpha=0.05 and a strict damaged-read test `p_read > 0.5`. The call is the binomial tail test against $\epsilon_0$ combined with a coverage requirement (enough reads for 80% power); the log-LR is reported but does not decide the call. $\pi$ and $\epsilon_0$ are nominal rates: the observed rate of `p_read > 0.5` among truly ancient reads is $\pi$ times the classifier's sensitivity plus its false positives, so the test is calibrated only as far as that classifier is. When the test does not reject $\epsilon_0$, `auth_binom_call` says `modern`; read that as "not shown to be ancient", not as evidence of modern origin. The secondary `p_protein_damaged` and its heuristic band are separate from this test.
 
 Implementation: `src/cli/cmd_damage_annotate.cpp`. Field meanings are in [[Interpreting Results]].
 
@@ -268,6 +262,6 @@ Implementation: `src/cli/cmd_damage_annotate.cpp`. Field meanings are in [[Inter
 | `vertebrate` | Other vertebrate coding tables |
 | `viral` | Viral coding tables |
 
-These are accepted model selectors, not inferred sample taxonomy. The old `vertebrate_mammalian` and `vertebrate_other` labels are not the documented CLI spellings.
+These are accepted model selectors, not inferred sample taxonomy.
 
 Implementation: `src/cli/args.cpp`, `src/cli/args.hpp` and `src/main.cpp`.

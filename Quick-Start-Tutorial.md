@@ -1,10 +1,10 @@
 # Quick Start Tutorial
 
-The bundled example in `examples/tutorial/` contains synthetic reads, matching reference proteins and a workflow script. This page documents the commands; it does not prescribe output counts or runtime for another revision or library.
+The bundled example in `examples/tutorial/` contains synthetic reads, matching reference proteins and a workflow script.
 
 ## Prerequisites
 
-Build DART using the repository README and install MMseqs2. The build needs C++20, CMake, zlib, zstd, ISA-L, NASM and pkg-config; libtaph must match the pinned clean revision. The example provides `reads.fq.gz`, `ref_proteins.faa.gz`, `data/VTML20.out` and `expected/`.
+Build DART using the repository README and install MMseqs2. The build needs C++20, CMake, zlib, zstd, ISA-L, NASM and pkg-config; CMake fetches libtaph at the pinned commit. The example provides `reads.fq.gz`, `ref_proteins.faa.gz`, `data/VTML20.out` and `expected/`.
 
 ## Script
 
@@ -17,7 +17,7 @@ The optional first argument selects the output directory. Environment settings a
 
 The same steps run as a Nextflow pipeline in [dart-nf](https://github.com/genomewalker/dart-nf); `nextflow run genomewalker/dart-nf -profile test --dart /path/to/dart --mmseqs /path/to/mmseqs --outdir results` runs its bundled test.
 
-The script opts into `--allow-self-profile` because no fqdup library profile is supplied. The null model comes from the pipeline itself: with `--fasta-aa`, `predict` writes `proteins.decoy.faa` by default (the script also passes `--decoy-every 10` explicitly, which is the default) (the reversed proteins of every 10th read, ids prefixed `DECOY_`), the script searches it with the same MMseqs2 options, and `hits2emi --decoy-hits` fits the null into `hits.emi.null`, which `damage-annotate` picks up by itself. The tutorial database is the 13,681 proteins the reads come from, too small for chance hits: the decoy search returns a handful of hits, no bin reaches two decoy queries, and both commands print that EM runs with the null coordinate off (the same as `--no-null`). A real database fills the bins; `dart damage-info output/hits.emi.null` shows them.
+The script opts into `--allow-self-profile` because no fqdup library profile is supplied. The null model comes from the pipeline itself: with `--fasta-aa`, `predict` writes `proteins.decoy.faa`, the reversed proteins of every 10th read with ids prefixed `DECOY_` (the script passes the default `--decoy-every 10` explicitly). The script searches it with the same MMseqs2 options, and `hits2emi --decoy-hits` fits the null into `hits.emi.null`, which `damage-annotate` loads by itself. The tutorial database is the 13,681 proteins the reads come from, too small for chance hits: the decoy search returns a handful of hits, no bin reaches two decoy queries, and both commands print that EM runs with the null coordinate off (the same as `--no-null`). A real database fills the bins; `dart damage-info output/hits.emi.null` shows them.
 
 ## Commands
 
@@ -50,12 +50,12 @@ dart damage-annotate --emi output/hits.emi --damage-index output/predictions.agd
 
 The EM runs on an `O_DIRECT` tape whether or not a null model is present, so `--em-tape-dir` (or `DART_EM_TAPE_DIR`) names a directory on node-local disk; the script defaults it to `output/em_tape`.
 
-The search column order is required by `hits2emi`. Use `--fasta-aa-masked` instead of `--fasta-aa` when the intended search input should mask terminal damage stops as X.
+The search column order is required by `hits2emi`. Use `--fasta-aa-masked` instead of `--fasta-aa` to write terminal damage stops as X.
 
 ## Inspecting results
 
-Check `emi-verify` for `VERIFY: PASS`, then inspect the actual TSV headers. Read-level `posterior` and protein-level authentication are separate. The script's "Reads called damaged" line counts `is_damaged = 1` (posterior at least 0.7); it is a read count, not a count of authenticated proteins. Protein authentication is in `protein_summary.tsv` (`protein_auth_tier`, `auth_binom_call`).
+Check that `emi-verify` prints `VERIFY: PASS`. Read-level `posterior` and protein-level authentication are separate. The script's "Reads called damaged" line counts `is_damaged = 1` (posterior at least 0.7); it is a read count, not a count of authenticated proteins. Protein authentication is in `protein_summary.tsv` (`protein_auth_tier`, `auth_binom_call`).
 
-A `library_not_authenticatable` warning means that the supplied or self-estimated profile lacks a usable library damage rate. Per-read scores can still be emitted. Supplying a library profile does not guarantee an ancient call; its state and evidence must pass the same checks.
+A `library_not_authenticatable` warning means that the supplied or self-estimated profile lacks a usable library damage rate. Per-read scores are still written.
 
-Reference outputs in `expected/` belong to their recorded revision. Compare headers and provenance before comparing sorted rows; do not assume bitwise agreement with current main.
+`expected/` holds the outputs of the current release. Predictions, proteins, decoys and the damage index match byte for byte; the hit tables and the per-read table match after sorting, because MMseqs2 output order varies.

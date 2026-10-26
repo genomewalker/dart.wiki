@@ -25,9 +25,9 @@ cd examples/tutorial
 DART=../../build/dart DB=./ref_proteins.faa.gz bash run_tutorial.sh
 ```
 
-Its counts and runtimes depend on the revision and input; the current CLI is documented in [[Command Reference]].
+All flags are documented in [[Command Reference]].
 
-To run many samples, use [dart-nf](https://github.com/genomewalker/dart-nf): a Nextflow pipeline that runs the same steps and follows DART v2.0.1.
+To run many samples, use [dart-nf](https://github.com/genomewalker/dart-nf): a Nextflow pipeline that runs the same steps per sample.
 
 ## Documentation
 
