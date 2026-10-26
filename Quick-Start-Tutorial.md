@@ -1,6 +1,6 @@
 # Quick Start Tutorial
 
-> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
+> Status as of 2026-10-26: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2. Nextflow pipeline: [dart-nf](https://github.com/genomewalker/dart-nf).
 
 The bundled example in `examples/tutorial/` contains synthetic reads, matching reference proteins and a workflow script. This page documents the commands; it does not prescribe output counts or runtime for another revision or library.
 
@@ -16,6 +16,8 @@ DART=../../build/dart DB=./ref_proteins.faa.gz bash run_tutorial.sh
 ```
 
 The optional first argument selects the output directory. Environment settings are `DART`, `DB`, `MMSEQS` and `THREADS`.
+
+The same steps run as a Nextflow pipeline in [dart-nf](https://github.com/genomewalker/dart-nf); `nextflow run genomewalker/dart-nf -profile test --dart /path/to/dart --mmseqs /path/to/mmseqs --outdir results` runs its bundled test.
 
 The script opts into `--allow-self-profile` because no fqdup library profile is supplied. The null model comes from the pipeline itself: with `--fasta-aa`, `predict` writes `proteins.decoy.faa` by default (the script also passes `--decoy-every 10` explicitly, which is the default) (the reversed proteins of every 10th read, ids prefixed `DECOY_`), the script searches it with the same MMseqs2 options, and `hits2emi --decoy-hits` fits the null into `hits.emi.null`, which `damage-annotate` picks up by itself. The tutorial database is the 13,681 proteins the reads come from, too small for chance hits: the decoy search returns a handful of hits, no bin reaches two decoy queries, and both commands print that EM runs with the null coordinate off (the same as `--no-null`). A real database fills the bins; `dart damage-info output/hits.emi.null` shows them.
 
