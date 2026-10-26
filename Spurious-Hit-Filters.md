@@ -1,7 +1,5 @@
 # Spurious-Hit Filters
 
-> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2.
-
 These filters describe assignment coverage. They are separate from the EM null model and from protein damage authentication. Neither coverage pattern proves that a hit is true or false.
 
 ## Positional score

@@ -1,7 +1,5 @@
 # Benchmarks
 
-> Status as of 2026-10-25: results below are historical, each labelled with the release that produced it. None has been rerun on DART v2.0.1 (`82a84e4`, libtaph `933877c`); libtaph, assignment calibration and protein authentication have changed since.
-
 Benchmark scripts and processed data are in [`benchmark/`](https://github.com/genomewalker/dart/tree/main/benchmark).
 
 ## v1.1.0 frame selection

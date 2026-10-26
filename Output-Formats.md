@@ -1,7 +1,5 @@
 # Output Formats
 
-> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): null-flagged reads are excluded from abundance by default; `--keep-null-flagged` keeps them.
-
 Column lists below follow the emitted headers. Value interpretation: [[Interpreting Results]].
 
 ## GFF3 (`predict -o`)

@@ -1,7 +1,5 @@
 # DART: Damage-Aware Read Translation
 
-> Status as of 2026-10-26: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2. Nextflow pipeline: [dart-nf](https://github.com/genomewalker/dart-nf).
-
 DART predicts protein-coding ORFs from ancient DNA reads and annotates protein-search alignments with reference assignments and damage evidence.
 
 ## Workflow

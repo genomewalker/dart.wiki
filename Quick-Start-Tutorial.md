@@ -1,7 +1,5 @@
 # Quick Start Tutorial
 
-> Status as of 2026-10-26: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): decoy null with the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column), sidecar version 2. Nextflow pipeline: [dart-nf](https://github.com/genomewalker/dart-nf).
-
 The bundled example in `examples/tutorial/` contains synthetic reads, matching reference proteins and a workflow script. This page documents the commands; it does not prescribe output counts or runtime for another revision or library.
 
 ## Prerequisites

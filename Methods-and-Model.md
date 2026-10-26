@@ -1,7 +1,5 @@
 # Methods and Model
 
-> Status as of 2026-10-25: checked line by line against DART release/v2.0.0 at the read-prior, null-floor and refine-damage fixes (libtaph pinned then as now to the same source); defaults and the chance-hit section re-checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`), including the per-bin target-decoy FDR and the default null drop from abundance.
-
 ## Damage model
 
 The terminal deamination model describes excess C→T observations at the 5′ end and the library-type-specific channel at the 3′ end. A per-end amplitude and decay constant give

@@ -1,7 +1,5 @@
 # Command Reference
 
-> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): null-flagged reads are excluded from abundance by default; `--keep-null-flagged` keeps them.
-
 EMI is v7. Flags removed in 2.0 are listed under [Removed in 2.0](#removed-in-20); using one is an error that names the replacement.
 
 `dart --help` lists the commands:

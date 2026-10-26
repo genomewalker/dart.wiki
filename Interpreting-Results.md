@@ -1,7 +1,5 @@
 # Interpreting Results
 
-> Status as of 2026-10-25: checked against DART v2.0.1 (`82a84e4`, libtaph `933877c`): EM-weighted protein/gene summaries (`eff_reads`), damaged-read columns and `auth_binom_k/n` counted once per read on its best hit, candidate-specific multimap gamma, and the per-bin target-decoy FDR (`--null-fdr`, default 0.05; `null_q` column).
-
 This page covers read assignment, damage evidence and protein authentication. Schemas: [[Output Formats]]. Flags: [[Command Reference]].
 
 DART answers three questions in order:
