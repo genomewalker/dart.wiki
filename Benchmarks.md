@@ -4,7 +4,7 @@ Benchmark scripts and processed data are in [`benchmark/`](https://github.com/ge
 
 ## v1.1.0 frame selection
 
-v1.1.0 added a contrastive wrong-frame null model (log-likelihood ratio against a 5-component mixture of frame-shifted coding sequences), an RC-strand null model for reverse-complement frames, and repaired-codon ancestor scoring at damage-induced stops. The adaptive margin threshold was recalibrated from 2.0 to 4.0 for the wider score range at `kLLRWeight = 2.0`.
+v1.1.0 added a contrastive wrong-frame null model (log-likelihood ratio against a 5-component mixture of frame-shifted coding sequences), an RC-strand null model for reverse-complement frames, and repaired-codon ancestor scoring at damage-induced stops. The adaptive margin threshold was raised from 2.0 to 4.0 to match the wider score range.
 
 10 million simulated reads per damage level (100 bp, Briggs 2007 damage model):
 
@@ -77,13 +77,13 @@ Per-read posterior from `damage-annotate`, 3.4 million reads from the same 10 si
 
 Precision, recall and F1 are given for AT-rich libraries only. C→T deamination raises terminal T/(T+C) by about `d_max × (1 − baseline_C)`, so in GC-rich genomes the terminal signal is weak and the fitted `d_max` was near 0; a single posterior threshold does not carry across the two groups. The τ values above were the best thresholds on this simulation, not recommendations for real data.
 
-These runs used in-memory SQUAREM EM. Current `damage-annotate` uses `compact_em_map` and reports a separate protein authentication call (`protein_auth_tier`, `auth_binom_call`); `assign_mean_posterior` is not that call. The streaming EM mode mentioned in older versions of this page has been removed.
+`assign_mean_posterior` is a ranking score. It is not the protein authentication call that `damage-annotate` reports (`protein_auth_tier`, `auth_binom_call`).
 
 ## Sample-wide damage detection
 
 Reference-free `d_max` against metaDMG [Michelsen et al. 2022] on 31 ancient metagenomes; eight shown:
 
-| Library | metaDMG (%) | DART d_max (%) | Channel B LLR | Decision |
+| Library | metaDMG (%) | DART d_max (%) | Stop-codon LLR | Decision |
 |---------|-------------|----------------|---------------|----------|
 | A | 0.53 | 0.00 | negative | No damage (artifact) |
 | B | 0.48 | 0.00 | negative | No damage (artifact) |
@@ -98,7 +98,7 @@ Reference-free `d_max` against metaDMG [Michelsen et al. 2022] on 31 ancient met
 <img src="damage_validation_scatter.png" width="600" alt="DART vs metaDMG">
 </p>
 
-r = 0.889 over 0–56% damage, mean bias −6.8 points. The estimands differ: metaDMG uses aligned reads only, DART uses all reads. Low-damage libraries with negative Channel B LLR were rejected as compositional artifacts.
+r = 0.889 over 0–56% damage, mean bias −6.8 points. The estimands differ: metaDMG uses aligned reads only, DART uses all reads. The low-damage libraries with a negative stop-codon LLR were called compositional artifacts, not damage.
 
 ## Reporting new results
 

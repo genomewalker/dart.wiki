@@ -16,15 +16,15 @@ Prediction writes GFF3 and optional observed, corrected or masked protein FASTAs
 
 ## EMI v7
 
-The header magic is `AGPEMI02` and the version is 7. `damage-annotate` and `ref-stats --emi` reject older versions. Rebuild an old index with a current writer.
+The header magic is `AGPEMI02` and the version is 7. `damage-annotate` and `ref-stats --emi` reject other versions; rebuild an old index with `hits2emi`.
 
-Sections include the header, block directory, per-read degree and block mapping, read annotations, compressed column chunks, read/reference name dictionaries and footer. Rows are ordered by read, descending bit score and reference. Blocks target 65,536 rows and do not split a read. Hot columns can use ZSTD or LZ4 as recorded in the header; cold columns and dictionaries use the format's compression rules.
+Sections include the header, block directory, per-read degree and block mapping, read annotations, compressed column chunks, read/reference name dictionaries and footer. Rows are ordered by read, descending bit score and reference. Blocks target 65,536 rows and do not split a read. Column chunks are compressed with ZSTD or LZ4, as recorded in the header.
 
-Dense read/reference IDs are 32-bit; alignment totals are 64-bit. Coordinates and per-row lengths are 16-bit. Do not assume longer references can be represented without loss merely because the total alignment count is large.
+Dense read/reference IDs are 32-bit; alignment totals are 64-bit. Coordinates and per-row lengths are 16-bit, so positions past 65,535 cannot be stored.
 
-`hits2emi` and `hits2emi-stream` currently write empty read-annotation arrays. The former can store per-row damage values from AGD; the latter takes damage parameters as positional arguments. Keep the corresponding AGD for annotation rather than assuming the EMI is self-contained.
+`hits2emi` can store per-row damage values from an AGD, and `hits2emi-stream` takes damage parameters as positional arguments. Neither writes read annotations, so keep the AGD from `predict` for `damage-annotate`.
 
-`emi-merge` unions read and reference names and keeps the best-bit-score row for duplicate (read, target) pairs. It changes IDs and removes duplicate memberships; it does not promise a byte-identical file to another writer. `emi-verify` checks structural integrity, row counts, ordering and duplicate memberships; it does not validate biological correctness or authenticate the sample.
+`emi-merge` unions read and reference names and keeps the best-bit-score row for duplicate (read, target) pairs. It renumbers IDs and removes duplicate memberships, so its output is not byte-identical to another writer's. `emi-verify` checks the structure, row counts, ordering and duplicate memberships, not the biology.
 
 ## Null model sidecar `.null`
 
@@ -49,33 +49,49 @@ provenance:
   created_utc     u64   unix seconds
   n_decoy_queries u64   queries with at least one hit
   n_decoy_hits    u64   rows read
-  n_decoy_submitted u64 decoys submitted to the search, 0 = unknown (version 2 only; hits2emi now requires it, so 0 appears only in older sidecars)
+  n_decoy_submitted u64 decoys submitted to the search, 0 = unknown (version 2 only)
   db_label        str   from --db-label, else empty
   n_inputs        u16
   inputs          n_inputs x { path str, size u64, mtime u64 }
 magic_end    char[4]  "LUND"
 ```
 
-A bin with fewer than 200 queries takes the fit pooled over every bin; when the pool gives no
-finite Gumbel (fewer than two queries, or zero variance) no bin is fitted and `damage-annotate`
-keeps the null coordinate off: the output equals `--no-null`, on the same tape path. Both
-commands print the count as `k own, p pooled, u unfit of 6 bins`.
-Bad magic, a truncated file, a version above 1 or bin edges that differ from the build are
+A bin with fewer than 200 queries uses the fit pooled over all bins. If the pool gives no finite
+Gumbel (fewer than two queries, or zero variance), no bin is fitted and `damage-annotate` runs
+as with `--no-null`. Both commands print the result as `k own, p pooled, u unfit of 6 bins`.
+Bad magic, a truncated file, an unknown version or bin edges that differ from the build are
 errors. The deprecated TSV sidecar (`bin lo hi mu beta n`, already on the ln 2 scale) still loads
 through `--em-null-model` with a warning; `dart null` refuses it because it carries no moments.
 
 ## Memory and I/O
 
-`predict` processes reads in batches and can retain profiling/training data. Its memory grows with the batch size and the profiling and training buffers it keeps; measure it on a representative library.
+**predict** reads in batches. Its memory depends on the batch size and on the profiling and
+training buffers; measure it on a representative library.
 
-`hits2emi --memory` controls TSV parsing, not the full v7 encode. That encode materializes rows and alignment strings for sorting. `--streaming` does not make this whole command bounded-memory. For MMseqs2 database input use `hits2emi-stream`; it avoids retaining every alignment but still holds metadata and name dictionaries whose size grows with distinct reads/references. The same qualification applies to `emi-merge`.
+**hits2emi** sorts every row and alignment string in memory to write the EMI, so its memory grows
+with the number of alignments. `--memory` only limits TSV parsing, and `--streaming` does not
+bound the whole command. For MMseqs2 database input, `hits2emi-stream` avoids holding every
+alignment but still keeps metadata and name dictionaries that grow with the number of distinct
+reads and references. `emi-merge` behaves the same way.
 
-For `damage-annotate`, every EM run without `--em-calib-model` and without `--em-use-damage-mapping` uses an `O_DIRECT` tape, with or without a null model: the null costs one double per read (its best null log-density, gathered while the tape is written), never one record per alignment. Supply `--em-tape-dir` or `DART_EM_TAPE_DIR`. All supported configurations call the compact EM solver. There is no RAM-cap option: `--em-streaming`, `--em-max-memory` and `-m` were removed and are rejected. Tape input and transient final responsibilities do not make the whole operation independent of alignment count.
+**damage-annotate** writes the EM input to a tape file opened with `O_DIRECT`, unless it runs
+with `--em-calib-model` or `--em-use-damage-mapping`. Point `--em-tape-dir` or
+`DART_EM_TAPE_DIR` at a local disk whose file system supports `O_DIRECT` (tmpfs does not). The
+null model adds one double per read. Memory still grows with the number of alignments, reads and
+references, and there is no option to cap it.
 
-With `--dcx`, records are sorted by target before writing. DART keeps them in memory when they fit in an 8 GiB budget; a larger library spills sorted chunks to the EM tape directory, so give it `--em-tape-dir` or `DART_EM_TAPE_DIR`; the EM tape and the `.dcx` spill share that directory. Without one, such a run stops and says so. The largest single target is always held in memory, because blocks never split a target. With `--emit-multimap --dcx`, measured peak memory is about 0.7× the EMI size (a 204 GiB EMI peaked at 150 GiB).
+With `--dcx`, records are sorted by target before they are written. They stay in memory up to
+8 GiB; past that, sorted chunks spill to the tape directory, and the run stops if none is set.
+The largest single target is always held in memory, because blocks never split a target. With
+`--emit-multimap --dcx`, peak memory was about 0.7× the EMI size (150 GiB for a 204 GiB EMI).
+`--dcx` requires EM, and its multi-map output is separate from the usual one-row-per-read TSV.
 
-`dart profile` and `fqdup profile` keep one shared set of OxoG and length-stratified count tables per run (about 80 MB) and a small buffer per worker, so memory hardly grows with `-t`: 50k reads took 0.15 GB at 4 threads and 0.9 GB at 96. Memory includes compact alignment and per-read/per-reference state. Use storage supporting `O_DIRECT`; a pathname such as /tmp does not by itself establish filesystem support.
+**profile** (`dart profile`, `fqdup profile`) keeps one shared set of count tables (about 80 MB)
+and a small buffer per thread, so memory barely grows with `-t`: 50,000 reads took 0.15 GB at 4
+threads and 0.9 GB at 96.
 
-`ref-stats --emi` decodes blocks and accumulates reference coverage, identities and read counts. A sequential prefetch thread can populate the file in page cache. Size the allocation from distinct references, reference lengths and actual measurements; old per-library timings are not general memory or throughput bounds.
+**ref-stats --emi** keeps coverage, identities and read counts per reference, so its memory
+scales with the number and length of references. A prefetch thread reads the file sequentially,
+which fills the page cache with it.
 
-The annotation outputs are listed in [[Output Formats]]. `--dcx` selects the columnar interchange path and requires EM. Its optional multi-map output is separate from the ordinary one-assignment-per-read TSV.
+The annotation outputs are listed in [[Output Formats]].
