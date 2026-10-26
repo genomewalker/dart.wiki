@@ -53,6 +53,7 @@ the damaged-read counts and `auth_binom_k/n`); `--keep-null-flagged` keeps its c
 per-read table and `--dcx` are unchanged and still carry `null_q` and `em_reject_reason`. Reads flagged only
 for low margin, high neff or calibrated abstain are not dropped.
 Because `null_q` is in the table, a stricter cutoff is a filter on one run's output.
+On a test sample of known content, the default dropped about half of the true 10–12 aa hits from abundance; pass `--keep-null-flagged` when very short peptides matter.
 
 `--null-p-max P` replaces the FDR with a fixed per-query chance: a read is flagged when
 `null_p > P`. Only a bin holding more than `P` of the decoys can then flag, so on a large database
